@@ -97,7 +97,14 @@ button:disabled { opacity: 0.4; cursor: default; }
   fill: var(--text); font-size: 13px; font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
 }
 .flow-box { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
-.flow-box-bracket { fill: rgba(15,118,110,0.14); stroke: var(--accent); stroke-width: 1.5; }
+.flow-node-editable { cursor: pointer; }
+.flow-node-editable:hover .flow-box { stroke-width: 2.6; }
+.flow-node-edit-input {
+  position: absolute; z-index: 5; box-sizing: border-box;
+  font-size: 14px; text-align: center; color: var(--text);
+  background: var(--surface); border: 2px solid var(--accent); border-radius: 9px;
+  padding: 0 6px; outline: none;
+}
 .flow-edge { stroke: var(--dim); stroke-width: 1.8; fill: none; }
 .flow-hint { padding: 6px 12px; font-size: 12px; color: var(--dim); background: var(--surface); border-top: 1px solid var(--border); }
 .filename { margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim); }
@@ -327,7 +334,7 @@ button:disabled { opacity: 0.4; cursor: default; }
       <svg id="flowSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="テキストから生成したフローチャート"></svg>
     </div>
   </div>
-  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。括弧の中に区切り記号があると分岐し、閉じ括弧で合流します。</p>
+  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。ノードをクリックすると文字列をその場で編集でき、テキストエディタにも反映されます。</p>
 </div>
 
 <div id="settingsOverlay">
@@ -651,9 +658,10 @@ function popHistoryValue(stack) {
 // ===== Flowchart logic (pure) =====
 // The text is split into nodes by the enabled brackets and by the delimiter
 // symbols (the settings' newline-only symbols). A bracket pair whose contents
-// contain delimiters branches into parallel segments at the opening bracket
-// and merges again at the closing bracket. Outside brackets, delimiters just
-// split the sequence into consecutive nodes.
+// contain delimiters branches into parallel segments and merges again where
+// the pair closes. Outside brackets, delimiters just split the sequence into
+// consecutive nodes. Bracket and delimiter characters themselves are never
+// drawn — only the content segments become visible, editable nodes.
 function flowDelimiterSet(breakSymbols, maps) {
   const set = new Set();
   for (const ch of breakSymbols) {
@@ -665,23 +673,36 @@ function flowDelimiterSet(breakSymbols, maps) {
 }
 function parseFlow(text, maps, delimSet) {
   const state = { i: 0 };
-  const flushInto = (segments, buf) => {
+  // Each text node records the source range [start, end) of its trimmed core
+  // in the original text, so a flowchart node edit can be substituted back
+  // into exactly that position, leaving every bracket, delimiter and other
+  // segment byte-for-byte intact.
+  const flushInto = (segments, buf, bufStart) => {
     const label = buf.replace(/\s+/g, " ").trim();
-    if (label !== "") segments[segments.length - 1].push({ kind: "text", label });
+    if (label !== "") {
+      let lead = 0;
+      while (lead < buf.length && /\s/.test(buf.charAt(lead))) lead++;
+      let trail = buf.length - 1;
+      while (trail > lead && /\s/.test(buf.charAt(trail))) trail--;
+      segments[segments.length - 1].push({
+        kind: "text", label, start: bufStart + lead, end: bufStart + trail + 1,
+      });
+    }
     return "";
   };
   function parseSeq(closeChar) {
     const segments = [[]];
     let buf = "";
+    let bufStart = 0;
     while (state.i < text.length) {
       const ch = text.charAt(state.i);
       if (closeChar !== null && ch === closeChar) {
-        buf = flushInto(segments, buf);
+        buf = flushInto(segments, buf, bufStart);
         state.i++;
         return { segments, closed: true };
       }
       if (has(maps.openToClose, ch)) {
-        buf = flushInto(segments, buf);
+        buf = flushInto(segments, buf, bufStart);
         const open = ch;
         const close = maps.openToClose[ch];
         state.i++;
@@ -690,20 +711,30 @@ function parseFlow(text, maps, delimSet) {
         continue;
       }
       if (delimSet.has(ch)) {
-        buf = flushInto(segments, buf);
+        buf = flushInto(segments, buf, bufStart);
         segments.push([]);
         state.i++;
         continue;
       }
       // A closing bracket that does not match this level (or a stray one at
       // the top level) is treated as plain text so parsing never breaks.
+      if (buf === "") bufStart = state.i;
       buf += ch;
       state.i++;
     }
-    buf = flushInto(segments, buf);
+    buf = flushInto(segments, buf, bufStart);
     return { segments, closed: false };
   }
   return parseSeq(null).segments;
+}
+// Rebuild the full text after a flowchart node edit: the edited segment's
+// source range is replaced with the new string exactly as typed. Bracket or
+// delimiter characters typed into a node are stored literally in the full
+// text at that position; on the next parse they take part in the structure
+// again, so the editor text is always exactly what the user typed.
+function replaceFlowSegment(fullText, start, end, newSegment) {
+  if (start < 0 || end < start || end > fullText.length) return fullText;
+  return fullText.slice(0, start) + newSegment + fullText.slice(end);
 }
 function flowNonEmptySegments(segments) {
   return segments.filter((s) => s.length > 0);
@@ -714,10 +745,12 @@ const FLOW_BRANCH_GAP = 22;
 function flowTextWidth(label) {
   return Math.min(230, Math.max(52, label.length * 15 + 24));
 }
-function makeFlowBox(label, kind, w) {
+function makeFlowBox(label, kind, w, seg) {
   return {
     w, h: FLOW_NODE_H, inX: 0, inY: FLOW_NODE_H / 2, outX: w, outY: FLOW_NODE_H / 2,
-    place(x, y, boxes) { boxes.push({ x, y, w, h: FLOW_NODE_H, label, kind }); },
+    place(x, y, boxes) {
+      boxes.push({ x, y, w, h: FLOW_NODE_H, label, kind, segStart: seg ? seg.start : null, segEnd: seg ? seg.end : null });
+    },
   };
 }
 function flowSeqLayout(items) {
@@ -762,40 +795,38 @@ function flowBranchLayout(items) {
     },
   };
 }
+const FLOW_FORK_W = 18;
 function flowNodeLayout(node) {
-  if (node.kind === "text") return makeFlowBox(node.label, "text", flowTextWidth(node.label));
+  if (node.kind === "text") return makeFlowBox(node.label, "text", flowTextWidth(node.label), node);
   const segs = flowNonEmptySegments(node.segments);
-  const openBox = makeFlowBox(node.open, "bracket", 30);
-  const closeBox = makeFlowBox(node.close, "bracket", 30);
-  if (segs.length === 0) {
-    const pair = makeFlowBox(node.open + node.close, "bracket", 40);
-    return { ...pair, kind: "group" };
-  }
+  // Bracket characters themselves are never drawn: the pair only shapes the
+  // layout. An empty pair contributes no node at all.
+  if (segs.length === 0) return makeFlowBox("", "empty", 0);
   const branched = segs.length > 1;
-  const inner = branched
-    ? flowBranchLayout(segs.map((s) => flowSeqLayout(s.map(flowNodeLayout))))
-    : flowSeqLayout(segs[0].map(flowNodeLayout));
-  const w = openBox.w + FLOW_SEQ_GAP + inner.w + FLOW_SEQ_GAP + closeBox.w;
+  if (!branched) {
+    // No delimiter inside: the contents are just a plain sequence.
+    return flowSeqLayout(segs[0].map(flowNodeLayout));
+  }
+  // Branched: branch lines leave a virtual fork point, run through each
+  // parallel segment, and merge at a virtual merge point — no bracket node
+  // is rendered at either end.
+  const inner = flowBranchLayout(segs.map((s) => flowSeqLayout(s.map(flowNodeLayout))));
+  const w = FLOW_FORK_W + inner.w + FLOW_FORK_W;
   const h = Math.max(inner.h, FLOW_NODE_H);
   const midY = h / 2;
   return {
     w, h, inX: 0, inY: midY, outX: w, outY: midY,
     place(x, y, boxes, edges) {
-      const oy = y + midY - FLOW_NODE_H / 2;
-      openBox.place(x, oy, boxes, edges);
-      const ix = x + openBox.w + FLOW_SEQ_GAP;
+      const ix = x + FLOW_FORK_W;
       const iy = y + (h - inner.h) / 2;
       inner.place(ix, iy, boxes, edges);
-      const cx = ix + inner.w + FLOW_SEQ_GAP;
-      closeBox.place(cx, oy, boxes, edges);
-      if (branched) {
-        for (const o of inner.offsets(ix, iy)) {
-          edges.push({ x1: x + openBox.outX, y1: oy + openBox.outY, x2: o.x + o.it.inX, y2: o.y + o.it.inY });
-          edges.push({ x1: o.x + o.it.outX, y1: o.y + o.it.outY, x2: cx + closeBox.inX, y2: oy + closeBox.inY });
-        }
-      } else {
-        edges.push({ x1: x + openBox.outX, y1: oy + openBox.outY, x2: ix + inner.inX, y2: iy + inner.inY });
-        edges.push({ x1: ix + inner.outX, y1: iy + inner.outY, x2: cx + closeBox.inX, y2: oy + closeBox.inY });
+      const forkX = x;
+      const forkY = y + midY;
+      const mergeX = x + w;
+      const mergeY = y + midY;
+      for (const o of inner.offsets(ix, iy)) {
+        edges.push({ x1: forkX, y1: forkY, x2: o.x + o.it.inX, y2: o.y + o.it.inY });
+        edges.push({ x1: o.x + o.it.outX, y1: o.y + o.it.outY, x2: mergeX, y2: mergeY });
       }
     },
   };
@@ -805,7 +836,7 @@ function layoutFlow(segments) {
   const boxes = [];
   const edges = [];
   if (segs.length === 0) {
-    const empty = makeFlowBox("（空）", "text", 64);
+    const empty = makeFlowBox("空", "text", 64);
     empty.place(0, 0, boxes, edges);
     return { width: empty.w, height: empty.h, boxes, edges };
   }
@@ -1264,7 +1295,7 @@ async function handleCopy() {
 }
 
 // ===== Flowchart view =====
-const flowState = { scale: 1, tx: 16, ty: 16, pointers: new Map(), pinchDist: 0 };
+const flowState = { scale: 1, tx: 16, ty: 16, pointers: new Map(), pinchDist: 0, chart: null, pad: 24, editing: null, downAt: null };
 
 function applyFlowTransform() {
   $("flowStage").style.transform =
@@ -1275,6 +1306,9 @@ function applyFlowTransform() {
 function renderFlowchart() {
   const chart = buildFlowchart(text, currentMaps(), settings.breakSymbols);
   const pad = 24;
+  flowState.chart = chart;
+  flowState.pad = pad;
+  flowState.editing = null;
   const svg = $("flowSvg");
   svg.setAttribute("width", String(chart.width + pad * 2));
   svg.setAttribute("height", String(chart.height + pad * 2));
@@ -1285,12 +1319,14 @@ function renderFlowchart() {
   }
   for (const b of chart.boxes) {
     if (b.kind === "empty") continue;
-    const cls = b.kind === "bracket" ? "flow-box-bracket" : "flow-box";
     let label = b.label;
     const maxChars = Math.max(2, Math.floor((b.w - 12) / 14));
     if (label.length > maxChars) label = label.slice(0, maxChars - 1) + "…";
-    s += '<g><rect class="' + cls + '" x="' + (b.x + pad) + '" y="' + (b.y + pad) + '" width="' + b.w + '" height="' + b.h + '" rx="9"></rect>' +
-      "<title>" + escapeHtml(b.label) + "</title>" +
+    const editable = b.kind === "text" && b.segStart != null;
+    s += '<g class="flow-node' + (editable ? " flow-node-editable" : "") + '"' +
+      (editable ? ' data-seg-start="' + b.segStart + '" data-seg-end="' + b.segEnd + '" data-seg-label="' + escapeHtml(b.label).replace(/"/g, "&quot;") + '"' : "") +
+      '><rect class="flow-box" x="' + (b.x + pad) + '" y="' + (b.y + pad) + '" width="' + b.w + '" height="' + b.h + '" rx="9"></rect>' +
+      "<title>" + escapeHtml(editable ? b.label + "（クリックで編集）" : b.label) + "</title>" +
       '<text class="flow-node-text" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + b.h / 2) + '" text-anchor="middle" dominant-baseline="central">' + escapeHtml(label) + "</text></g>";
   }
   svg.innerHTML = s;
@@ -1305,6 +1341,78 @@ function renderFlowchart() {
   applyFlowTransform();
 }
 
+// ===== Flowchart node editing =====
+// Clicking a content node opens an inline input over that node. Committing
+// substitutes the typed string into the segment's original source range
+// (see replaceFlowSegment), so all brackets, delimiters and other segments
+// survive byte-for-byte; the editor text, undo history and localStorage
+// persistence all go through the same path as a normal edit.
+function finishFlowNodeEdit(ed) {
+  if (ed.input.parentNode) ed.input.parentNode.removeChild(ed.input);
+  if (flowState.editing === ed) flowState.editing = null;
+}
+
+function commitFlowNodeEdit() {
+  const ed = flowState.editing;
+  if (!ed || ed.done) return;
+  ed.done = true;
+  const value = ed.input.value;
+  const { start, end, label } = ed;
+  finishFlowNodeEdit(ed);
+  if (value === label) return;
+  const next = replaceFlowSegment(text, start, end, value);
+  if (next === text) { renderFlowchart(); return; }
+  historyStack = pushHistoryValue(historyStack, text);
+  redoStack = [];
+  foldedPairs = new Set();
+  text = next;
+  editor.value = next;
+  cursor = start + value.length;
+  scheduleSave();
+  render();
+  renderFlowchart();
+  flashNotice("ノードを編集しました");
+}
+
+function cancelFlowNodeEdit() {
+  const ed = flowState.editing;
+  if (!ed || ed.done) return;
+  ed.done = true;
+  finishFlowNodeEdit(ed);
+}
+
+function startFlowNodeEdit(box) {
+  cancelFlowNodeEdit();
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "flow-node-edit-input";
+  input.value = box.label;
+  input.setAttribute("aria-label", "ノードの文字列を編集");
+  input.style.left = (box.x + flowState.pad) + "px";
+  input.style.top = (box.y + flowState.pad) + "px";
+  input.style.width = Math.max(box.w, 140) + "px";
+  input.style.height = box.h + "px";
+  input.addEventListener("pointerdown", (e) => e.stopPropagation());
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); commitFlowNodeEdit(); }
+    else if (e.key === "Escape") { e.preventDefault(); cancelFlowNodeEdit(); }
+    e.stopPropagation();
+  });
+  input.addEventListener("blur", () => commitFlowNodeEdit());
+  $("flowStage").appendChild(input);
+  flowState.editing = { start: box.segStart, end: box.segEnd, label: box.label, input, done: false };
+  input.focus();
+  input.select();
+}
+
+function flowNodeBoxAt(target) {
+  const g = target && target.closest ? target.closest(".flow-node-editable") : null;
+  if (!g || !flowState.chart) return null;
+  const start = Number(g.getAttribute("data-seg-start"));
+  const end = Number(g.getAttribute("data-seg-end"));
+  return flowState.chart.boxes.find((b) => b.segStart === start && b.segEnd === end) || null;
+}
+
 function openFlowchart() {
   if (text === "") return;
   renderFlowchart();
@@ -1314,6 +1422,7 @@ function openFlowchart() {
 }
 
 function closeFlowchart() {
+  commitFlowNodeEdit();
   $("flowOverlay").style.display = "none";
   editor.focus();
 }
@@ -1333,8 +1442,10 @@ function flowZoomBy(factor, cx, cy) {
 function wireFlowchart() {
   const vp = $("flowViewport");
   vp.addEventListener("pointerdown", (e) => {
+    if (e.target && e.target.classList && e.target.classList.contains("flow-node-edit-input")) return;
     vp.setPointerCapture(e.pointerId);
     flowState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    flowState.downAt = { x: e.clientX, y: e.clientY, t: Date.now(), box: flowNodeBoxAt(e.target) };
     if (flowState.pointers.size === 2) {
       const [a, b] = [...flowState.pointers.values()];
       flowState.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -1360,6 +1471,15 @@ function wireFlowchart() {
   const endPointer = (e) => {
     flowState.pointers.delete(e.pointerId);
     flowState.pinchDist = 0;
+    // A short, nearly stationary press on a node is a click: open its editor.
+    // (A drag/pinch moves further and just pans/zooms as before.)
+    const d = flowState.downAt;
+    flowState.downAt = null;
+    if (d && d.box && Date.now() - d.t < 600 &&
+        Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8 &&
+        flowNodeBoxAt(e.target) === d.box) {
+      startFlowNodeEdit(d.box);
+    }
   };
   vp.addEventListener("pointerup", endPointer);
   vp.addEventListener("pointercancel", endPointer);
