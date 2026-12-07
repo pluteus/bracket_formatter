@@ -67,6 +67,39 @@ button:disabled { opacity: 0.4; cursor: default; }
   color: var(--text); padding: 6px 14px; font-size: 14px;
 }
 .btn-pill.danger { color: #dc2626; }
+.btn-icon {
+  width: 44px; height: 44px; flex: none; border-radius: var(--radius);
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center; padding: 0;
+}
+.btn-icon.danger { color: #dc2626; }
+.btn-icon svg { width: 22px; height: 22px; }
+/* Flowchart overlay */
+#flowOverlay {
+  position: fixed; inset: 0; z-index: 25; display: none;
+  flex-direction: column; background: var(--bg); color: var(--text);
+}
+.flow-head {
+  display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+  border-bottom: 1px solid var(--border); background: var(--surface);
+}
+.flow-head h2 { margin: 0; font-size: 16px; font-weight: 700; flex: 1; }
+.flow-zoom { display: flex; gap: 6px; align-items: center; }
+#flowViewport {
+  position: relative; flex: 1; overflow: hidden; touch-action: none;
+  background: radial-gradient(circle, rgba(128,128,128,0.18) 1px, transparent 1px);
+  background-size: 24px 24px; cursor: grab;
+}
+#flowViewport:active { cursor: grabbing; }
+#flowStage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#flowSvg { display: block; }
+.flow-node-text {
+  fill: var(--text); font-size: 13px; font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+}
+.flow-box { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
+.flow-box-bracket { fill: rgba(15,118,110,0.14); stroke: var(--accent); stroke-width: 1.5; }
+.flow-edge { stroke: var(--dim); stroke-width: 1.8; fill: none; }
+.flow-hint { padding: 6px 12px; font-size: 12px; color: var(--dim); background: var(--surface); border-top: 1px solid var(--border); }
 .filename { margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim); }
 .editor-wrap { display: flex; flex: 1; flex-direction: column; padding: 12px 16px 0; }
 .editor-box {
@@ -218,18 +251,37 @@ button:disabled { opacity: 0.4; cursor: default; }
   <div class="row">
     <button type="button" id="btnFormat" class="btn-format">整形する</button>
     <button type="button" id="btnFlatten" class="btn-flatten">一行化する</button>
-    <button type="button" id="btnUndo" class="btn-sub">元に戻す</button>
     <button type="button" id="btnSettings" class="btn-sub" aria-haspopup="dialog">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
       設定
     </button>
   </div>
-  <div class="sub-actions">
+  <div class="sub-actions" role="toolbar" aria-label="編集ツールバー">
     <input type="file" id="fileInput" accept=".txt,.md,.text,text/plain" class="hidden" aria-label="開くファイルを選択">
-    <button type="button" id="btnOpen" class="btn-pill">ファイルを開く</button>
-    <button type="button" id="btnSave" class="btn-pill">ファイルに保存</button>
-    <button type="button" id="btnCopy" class="btn-pill">コピー</button>
-    <button type="button" id="btnClear" class="btn-pill danger">消去</button>
+    <button type="button" id="btnOpen" class="btn-icon" title="ファイルを開く" aria-label="ファイルを開く">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path></svg>
+    </button>
+    <button type="button" id="btnSave" class="btn-icon" title="ファイルに保存" aria-label="ファイルに保存">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"></path><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"></path><path d="M7 3v4a1 1 0 0 0 1 1h7"></path></svg>
+    </button>
+    <button type="button" id="btnCopy" class="btn-icon" title="コピー" aria-label="コピー">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>
+    </button>
+    <button type="button" id="btnPaste" class="btn-icon" title="貼り付け" aria-label="貼り付け">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>
+    </button>
+    <button type="button" id="btnUndo" class="btn-icon" title="アンドゥ（元に戻す）" aria-label="アンドゥ（元に戻す）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"></path></svg>
+    </button>
+    <button type="button" id="btnRedo" class="btn-icon" title="リドゥ（やり直す）" aria-label="リドゥ（やり直す）">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"></path><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"></path></svg>
+    </button>
+    <button type="button" id="btnFlow" class="btn-icon" title="フローチャート表示" aria-label="フローチャート表示">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"></rect><path d="M7 11v4a2 2 0 0 0 2 2h6"></path><rect width="8" height="8" x="13" y="13" rx="2"></rect></svg>
+    </button>
+    <button type="button" id="btnClear" class="btn-icon danger" title="消去" aria-label="消去">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+    </button>
     <button type="button" id="btnExpandAll" class="btn-pill hidden">すべて展開</button>
     <span class="filename" id="fileNameLabel">text.txt</span>
   </div>
@@ -254,6 +306,28 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 <div class="summary">
   <div class="summary-inner" id="summaryText"></div>
+</div>
+
+<div id="flowOverlay" role="dialog" aria-modal="true" aria-label="フローチャート表示">
+  <div class="flow-head">
+    <h2>フローチャート</h2>
+    <div class="flow-zoom">
+      <button type="button" id="btnFlowZoomOut" class="btn-icon" title="縮小" aria-label="縮小" style="width:38px;height:38px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path></svg>
+      </button>
+      <button type="button" id="btnFlowZoomReset" class="btn-pill" title="表示をリセット" aria-label="表示をリセット">100%</button>
+      <button type="button" id="btnFlowZoomIn" class="btn-icon" title="拡大" aria-label="拡大" style="width:38px;height:38px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg>
+      </button>
+    </div>
+    <button type="button" id="btnCloseFlow" class="btn-close" title="閉じる" aria-label="フローチャートを閉じる">✘</button>
+  </div>
+  <div id="flowViewport">
+    <div id="flowStage">
+      <svg id="flowSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="テキストから生成したフローチャート"></svg>
+    </div>
+  </div>
+  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。括弧の中に区切り記号があると分岐し、閉じ括弧で合流します。</p>
 </div>
 
 <div id="settingsOverlay">
@@ -564,6 +638,185 @@ return " …" + info.innerLength + "文字" + (info.innerLines > 1 ? "・" + inf
 }
 
 
+// ===== History helpers (undo/redo stacks, pure) =====
+const HISTORY_LIMIT = 30;
+function pushHistoryValue(stack, value) {
+  return [...stack.slice(-(HISTORY_LIMIT - 1)), value];
+}
+function popHistoryValue(stack) {
+  if (stack.length === 0) return null;
+  return { stack: stack.slice(0, -1), value: stack[stack.length - 1] };
+}
+
+// ===== Flowchart logic (pure) =====
+// The text is split into nodes by the enabled brackets and by the delimiter
+// symbols (the settings' newline-only symbols). A bracket pair whose contents
+// contain delimiters branches into parallel segments at the opening bracket
+// and merges again at the closing bracket. Outside brackets, delimiters just
+// split the sequence into consecutive nodes.
+function flowDelimiterSet(breakSymbols, maps) {
+  const set = new Set();
+  for (const ch of breakSymbols) {
+    if (isCollapsibleWs(ch)) continue;
+    if (has(maps.openToClose, ch) || has(maps.closeToOpen, ch)) continue;
+    set.add(ch);
+  }
+  return set;
+}
+function parseFlow(text, maps, delimSet) {
+  const state = { i: 0 };
+  const flushInto = (segments, buf) => {
+    const label = buf.replace(/\s+/g, " ").trim();
+    if (label !== "") segments[segments.length - 1].push({ kind: "text", label });
+    return "";
+  };
+  function parseSeq(closeChar) {
+    const segments = [[]];
+    let buf = "";
+    while (state.i < text.length) {
+      const ch = text.charAt(state.i);
+      if (closeChar !== null && ch === closeChar) {
+        buf = flushInto(segments, buf);
+        state.i++;
+        return { segments, closed: true };
+      }
+      if (has(maps.openToClose, ch)) {
+        buf = flushInto(segments, buf);
+        const open = ch;
+        const close = maps.openToClose[ch];
+        state.i++;
+        const inner = parseSeq(close);
+        segments[segments.length - 1].push({ kind: "group", open, close, segments: inner.segments });
+        continue;
+      }
+      if (delimSet.has(ch)) {
+        buf = flushInto(segments, buf);
+        segments.push([]);
+        state.i++;
+        continue;
+      }
+      // A closing bracket that does not match this level (or a stray one at
+      // the top level) is treated as plain text so parsing never breaks.
+      buf += ch;
+      state.i++;
+    }
+    buf = flushInto(segments, buf);
+    return { segments, closed: false };
+  }
+  return parseSeq(null).segments;
+}
+function flowNonEmptySegments(segments) {
+  return segments.filter((s) => s.length > 0);
+}
+const FLOW_NODE_H = 38;
+const FLOW_SEQ_GAP = 38;
+const FLOW_BRANCH_GAP = 22;
+function flowTextWidth(label) {
+  return Math.min(230, Math.max(52, label.length * 15 + 24));
+}
+function makeFlowBox(label, kind, w) {
+  return {
+    w, h: FLOW_NODE_H, inX: 0, inY: FLOW_NODE_H / 2, outX: w, outY: FLOW_NODE_H / 2,
+    place(x, y, boxes) { boxes.push({ x, y, w, h: FLOW_NODE_H, label, kind }); },
+  };
+}
+function flowSeqLayout(items) {
+  if (items.length === 0) return makeFlowBox("", "empty", 0);
+  const w = items.reduce((a, it) => a + it.w, 0) + FLOW_SEQ_GAP * (items.length - 1);
+  const h = Math.max(...items.map((it) => it.h));
+  const first = items[0];
+  const last = items[items.length - 1];
+  let firstOff = 0;
+  let lastOff = 0;
+  { let cx = 0; items.forEach((it, idx) => { if (idx === 0) firstOff = cx; if (idx === items.length - 1) lastOff = cx; cx += it.w + FLOW_SEQ_GAP; }); }
+  return {
+    w, h,
+    inX: firstOff + first.inX, inY: (h - first.h) / 2 + first.inY,
+    outX: lastOff + last.outX, outY: (h - last.h) / 2 + last.outY,
+    place(x, y, boxes, edges) {
+      let cx = x;
+      let prev = null;
+      for (const it of items) {
+        const iy = y + (h - it.h) / 2;
+        it.place(cx, iy, boxes, edges);
+        if (prev) edges.push({ x1: prev.x + prev.it.outX, y1: prev.y + prev.it.outY, x2: cx + it.inX, y2: iy + it.inY });
+        prev = { it, x: cx, y: iy };
+        cx += it.w + FLOW_SEQ_GAP;
+      }
+    },
+  };
+}
+function flowBranchLayout(items) {
+  const w = Math.max(...items.map((it) => it.w));
+  const h = items.reduce((a, it) => a + it.h, 0) + FLOW_BRANCH_GAP * (items.length - 1);
+  return {
+    w, h, inX: 0, inY: h / 2, outX: w, outY: h / 2, items,
+    offsets(x, y) {
+      const out = [];
+      let cy = y;
+      for (const it of items) { out.push({ it, x, y: cy }); cy += it.h + FLOW_BRANCH_GAP; }
+      return out;
+    },
+    place(x, y, boxes, edges) {
+      for (const o of this.offsets(x, y)) o.it.place(o.x, o.y, boxes, edges);
+    },
+  };
+}
+function flowNodeLayout(node) {
+  if (node.kind === "text") return makeFlowBox(node.label, "text", flowTextWidth(node.label));
+  const segs = flowNonEmptySegments(node.segments);
+  const openBox = makeFlowBox(node.open, "bracket", 30);
+  const closeBox = makeFlowBox(node.close, "bracket", 30);
+  if (segs.length === 0) {
+    const pair = makeFlowBox(node.open + node.close, "bracket", 40);
+    return { ...pair, kind: "group" };
+  }
+  const branched = segs.length > 1;
+  const inner = branched
+    ? flowBranchLayout(segs.map((s) => flowSeqLayout(s.map(flowNodeLayout))))
+    : flowSeqLayout(segs[0].map(flowNodeLayout));
+  const w = openBox.w + FLOW_SEQ_GAP + inner.w + FLOW_SEQ_GAP + closeBox.w;
+  const h = Math.max(inner.h, FLOW_NODE_H);
+  const midY = h / 2;
+  return {
+    w, h, inX: 0, inY: midY, outX: w, outY: midY,
+    place(x, y, boxes, edges) {
+      const oy = y + midY - FLOW_NODE_H / 2;
+      openBox.place(x, oy, boxes, edges);
+      const ix = x + openBox.w + FLOW_SEQ_GAP;
+      const iy = y + (h - inner.h) / 2;
+      inner.place(ix, iy, boxes, edges);
+      const cx = ix + inner.w + FLOW_SEQ_GAP;
+      closeBox.place(cx, oy, boxes, edges);
+      if (branched) {
+        for (const o of inner.offsets(ix, iy)) {
+          edges.push({ x1: x + openBox.outX, y1: oy + openBox.outY, x2: o.x + o.it.inX, y2: o.y + o.it.inY });
+          edges.push({ x1: o.x + o.it.outX, y1: o.y + o.it.outY, x2: cx + closeBox.inX, y2: oy + closeBox.inY });
+        }
+      } else {
+        edges.push({ x1: x + openBox.outX, y1: oy + openBox.outY, x2: ix + inner.inX, y2: iy + inner.inY });
+        edges.push({ x1: ix + inner.outX, y1: iy + inner.outY, x2: cx + closeBox.inX, y2: oy + closeBox.inY });
+      }
+    },
+  };
+}
+function layoutFlow(segments) {
+  const segs = flowNonEmptySegments(segments);
+  const boxes = [];
+  const edges = [];
+  if (segs.length === 0) {
+    const empty = makeFlowBox("（空）", "text", 64);
+    empty.place(0, 0, boxes, edges);
+    return { width: empty.w, height: empty.h, boxes, edges };
+  }
+  const top = flowSeqLayout(segs.map((s) => flowSeqLayout(s.map(flowNodeLayout))));
+  top.place(0, 0, boxes, edges);
+  return { width: top.w, height: top.h, boxes, edges };
+}
+function buildFlowchart(text, maps, breakSymbols) {
+  return layoutFlow(parseFlow(text, maps, flowDelimiterSet(breakSymbols, maps)));
+}
+
 // ===== App (standalone PWA port of the Space app) =====
 // Persistence: localStorage instead of the Space's server save.
 // Keys keep the same semantics: text, settings JSON, saved timestamp.
@@ -591,6 +844,7 @@ let settings = { ...DEFAULT_SETTINGS };
 let fileName = "text.txt";
 let cursor = 0;
 let historyStack = [];
+let redoStack = [];
 let foldedPairs = new Set();
 let inFoldView = false;
 let savedAt = null;
@@ -720,6 +974,8 @@ function render() {
   $("btnCopy").disabled = text === "";
   $("btnClear").disabled = text === "";
   $("btnUndo").disabled = historyStack.length === 0;
+  $("btnRedo").disabled = redoStack.length === 0;
+  $("btnFlow").disabled = text === "";
   $("fileNameLabel").textContent = fileName;
 
   // Active pair panel
@@ -808,7 +1064,7 @@ function render() {
   const enabledSummary = BRACKET_PAIRS.filter((p) => settings.enabledPairs.includes(p.id))
     .map((p) => p.open + p.close).join(" ");
   $("summaryText").textContent = "対応する括弧: " + (enabledSummary || "（なし）") +
-    "。括弧にカーソルを置くと対応先が強調されます。色は入れ子の深さごとに変わります。括弧をクリックすると括弧内を折りたたみ／展開できます（表示だけの切り替えで、テキスト自体は変わりません）。インデントの方式・改行ルール・括弧の定義は「設定」から変更できます。テキストと設定は自動保存されます。";
+    "。括弧にカーソルを置くと対応先が強調されます。色は入れ子の深さごとに変わります。括弧をクリックすると括弧内を折りたたみ／展開できます（表示だけの切り替えで、テキスト自体は変わりません）。ツールバーのアイコンからファイルを開く／保存、コピー、貼り付け、アンドゥ／リドゥができます。フローチャート表示では、括弧と改行する記号で分割したノードが左から右へ矢印でつながり、括弧の中で区切られた部分は分岐して閉じ括弧で合流します。インデントの方式・改行ルール・括弧の定義は「設定」から変更できます。テキストと設定は自動保存されます。";
 }
 
 function renderSaved() {
@@ -868,7 +1124,8 @@ function applyTransform(next, message) {
     flashNotice("変更はありませんでした");
     return;
   }
-  historyStack = [...historyStack.slice(-29), text];
+  historyStack = pushHistoryValue(historyStack, text);
+  redoStack = [];
   text = next;
   editor.value = next;
   cursor = 0;
@@ -897,21 +1154,65 @@ function handleFlatten() {
 }
 
 function handleUndo() {
-  const prev = historyStack[historyStack.length - 1];
-  if (prev === undefined) return;
-  historyStack = historyStack.slice(0, -1);
+  const popped = popHistoryValue(historyStack);
+  if (!popped) return;
+  historyStack = popped.stack;
+  redoStack = pushHistoryValue(redoStack, text);
   foldedPairs = new Set();
-  text = prev;
-  editor.value = prev;
+  text = popped.value;
+  editor.value = text;
   cursor = 0;
   scheduleSave();
   render();
   flashNotice("元に戻しました");
 }
 
+function handleRedo() {
+  const popped = popHistoryValue(redoStack);
+  if (!popped) return;
+  redoStack = popped.stack;
+  historyStack = pushHistoryValue(historyStack, text);
+  foldedPairs = new Set();
+  text = popped.value;
+  editor.value = text;
+  cursor = 0;
+  scheduleSave();
+  render();
+  flashNotice("やり直しました");
+}
+
+async function handlePaste() {
+  let clip = "";
+  try {
+    clip = await navigator.clipboard.readText();
+  } catch {
+    flashNotice("貼り付けできませんでした。クリップボードの読み取りが許可されていない場合は、長押し／右クリックの貼り付けを使ってください");
+    editor.focus();
+    return;
+  }
+  if (!clip) {
+    flashNotice("クリップボードが空です");
+    return;
+  }
+  const start = editor.selectionStart ?? text.length;
+  const end = editor.selectionEnd ?? start;
+  historyStack = pushHistoryValue(historyStack, text);
+  redoStack = [];
+  foldedPairs = new Set();
+  text = text.slice(0, start) + clip + text.slice(end);
+  editor.value = text;
+  cursor = start + clip.length;
+  editor.focus();
+  editor.setSelectionRange(cursor, cursor);
+  scheduleSave();
+  render();
+  flashNotice("貼り付けました");
+}
+
 function handleClear() {
   if (text === "") return;
-  historyStack = [...historyStack.slice(-29), text];
+  historyStack = pushHistoryValue(historyStack, text);
+  redoStack = [];
   foldedPairs = new Set();
   text = "";
   editor.value = "";
@@ -924,7 +1225,8 @@ function handleClear() {
 
 async function handleFileOpen(file) {
   const content = await file.text();
-  historyStack = [...historyStack.slice(-29), text];
+  historyStack = pushHistoryValue(historyStack, text);
+  redoStack = [];
   foldedPairs = new Set();
   text = content;
   editor.value = content;
@@ -959,6 +1261,116 @@ async function handleCopy() {
     document.execCommand("copy");
     flashNotice("全文をコピーしました");
   }
+}
+
+// ===== Flowchart view =====
+const flowState = { scale: 1, tx: 16, ty: 16, pointers: new Map(), pinchDist: 0 };
+
+function applyFlowTransform() {
+  $("flowStage").style.transform =
+    "translate(" + flowState.tx + "px," + flowState.ty + "px) scale(" + flowState.scale + ")";
+  $("btnFlowZoomReset").textContent = Math.round(flowState.scale * 100) + "%";
+}
+
+function renderFlowchart() {
+  const chart = buildFlowchart(text, currentMaps(), settings.breakSymbols);
+  const pad = 24;
+  const svg = $("flowSvg");
+  svg.setAttribute("width", String(chart.width + pad * 2));
+  svg.setAttribute("height", String(chart.height + pad * 2));
+  svg.setAttribute("viewBox", "0 0 " + (chart.width + pad * 2) + " " + (chart.height + pad * 2));
+  let s = '<defs><marker id="flowArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--dim)"></path></marker></defs>';
+  for (const e of chart.edges) {
+    s += '<line class="flow-edge" x1="' + (e.x1 + pad) + '" y1="' + (e.y1 + pad) + '" x2="' + (e.x2 + pad) + '" y2="' + (e.y2 + pad) + '" marker-end="url(#flowArrow)"></line>';
+  }
+  for (const b of chart.boxes) {
+    if (b.kind === "empty") continue;
+    const cls = b.kind === "bracket" ? "flow-box-bracket" : "flow-box";
+    let label = b.label;
+    const maxChars = Math.max(2, Math.floor((b.w - 12) / 14));
+    if (label.length > maxChars) label = label.slice(0, maxChars - 1) + "…";
+    s += '<g><rect class="' + cls + '" x="' + (b.x + pad) + '" y="' + (b.y + pad) + '" width="' + b.w + '" height="' + b.h + '" rx="9"></rect>' +
+      "<title>" + escapeHtml(b.label) + "</title>" +
+      '<text class="flow-node-text" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + b.h / 2) + '" text-anchor="middle" dominant-baseline="central">' + escapeHtml(label) + "</text></g>";
+  }
+  svg.innerHTML = s;
+  // Fit the whole chart in the viewport when it is smaller than the screen.
+  const vp = $("flowViewport");
+  const availW = Math.max(200, vp.clientWidth - 16);
+  const availH = Math.max(200, vp.clientHeight - 16);
+  const fit = Math.min(1, availW / (chart.width + pad * 2), availH / (chart.height + pad * 2));
+  flowState.scale = fit > 0 && Number.isFinite(fit) ? fit : 1;
+  flowState.tx = 8;
+  flowState.ty = 8;
+  applyFlowTransform();
+}
+
+function openFlowchart() {
+  if (text === "") return;
+  renderFlowchart();
+  $("flowOverlay").style.display = "flex";
+  // Re-fit now that the overlay has real dimensions.
+  renderFlowchart();
+}
+
+function closeFlowchart() {
+  $("flowOverlay").style.display = "none";
+  editor.focus();
+}
+
+function flowZoomBy(factor, cx, cy) {
+  const vp = $("flowViewport").getBoundingClientRect();
+  const px = (cx == null ? vp.left + vp.width / 2 : cx) - vp.left;
+  const py = (cy == null ? vp.top + vp.height / 2 : cy) - vp.top;
+  const next = Math.min(4, Math.max(0.2, flowState.scale * factor));
+  const ratio = next / flowState.scale;
+  flowState.tx = px - (px - flowState.tx) * ratio;
+  flowState.ty = py - (py - flowState.ty) * ratio;
+  flowState.scale = next;
+  applyFlowTransform();
+}
+
+function wireFlowchart() {
+  const vp = $("flowViewport");
+  vp.addEventListener("pointerdown", (e) => {
+    vp.setPointerCapture(e.pointerId);
+    flowState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (flowState.pointers.size === 2) {
+      const [a, b] = [...flowState.pointers.values()];
+      flowState.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+    }
+  });
+  vp.addEventListener("pointermove", (e) => {
+    if (!flowState.pointers.has(e.pointerId)) return;
+    const prev = flowState.pointers.get(e.pointerId);
+    flowState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (flowState.pointers.size === 1) {
+      flowState.tx += e.clientX - prev.x;
+      flowState.ty += e.clientY - prev.y;
+      applyFlowTransform();
+    } else if (flowState.pointers.size === 2) {
+      const [a, b] = [...flowState.pointers.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      if (flowState.pinchDist > 0 && dist > 0) {
+        flowZoomBy(dist / flowState.pinchDist, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      }
+      flowState.pinchDist = dist;
+    }
+  });
+  const endPointer = (e) => {
+    flowState.pointers.delete(e.pointerId);
+    flowState.pinchDist = 0;
+  };
+  vp.addEventListener("pointerup", endPointer);
+  vp.addEventListener("pointercancel", endPointer);
+  vp.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    flowZoomBy(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY);
+  }, { passive: false });
+  $("btnCloseFlow").addEventListener("click", closeFlowchart);
+  $("btnFlowZoomIn").addEventListener("click", () => flowZoomBy(1.25));
+  $("btnFlowZoomOut").addEventListener("click", () => flowZoomBy(1 / 1.25));
+  $("btnFlowZoomReset").addEventListener("click", () => renderFlowchart());
 }
 
 // ===== Settings UI =====
@@ -1060,6 +1472,7 @@ function renderSettings() {
 // ===== Wire up =====
 editor.addEventListener("input", () => {
   foldedPairs = new Set();
+  redoStack = [];
   text = editor.value;
   cursor = editor.selectionStart ?? 0;
   scheduleSave();
@@ -1090,6 +1503,9 @@ editor.addEventListener("scroll", syncScroll);
 $("btnFormat").addEventListener("click", handleFormat);
 $("btnFlatten").addEventListener("click", handleFlatten);
 $("btnUndo").addEventListener("click", handleUndo);
+$("btnRedo").addEventListener("click", handleRedo);
+$("btnPaste").addEventListener("click", () => { void handlePaste(); });
+$("btnFlow").addEventListener("click", openFlowchart);
 $("btnClear").addEventListener("click", handleClear);
 $("btnSave").addEventListener("click", handleSaveFile);
 $("btnCopy").addEventListener("click", () => { void handleCopy(); });
@@ -1140,6 +1556,7 @@ $("btnResetSettings").addEventListener("click", () => {
   updateSettings({ ...DEFAULT_SETTINGS, enabledPairs: [...ALL_PAIR_IDS] });
 });
 
+wireFlowchart();
 loadState();
 render();
 renderSaved();
