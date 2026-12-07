@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>括弧整形エディタ</title>
+<meta name="description" content="括弧の入れ子に合わせて改行とインデントを整形するエディタ">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon-192.png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f7f5f0;
+  --surface: #ffffff;
+  --text: #1c1c1e;
+  --dim: #6b7280;
+  --border: #e5e0d5;
+  --accent: #0f766e;
+  --radius: 12px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #131518;
+    --surface: #1d2025;
+    --text: #f0f0f0;
+    --dim: #9ca3af;
+    --border: #2e3238;
+    --accent: #2dd4bf;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+button { font: inherit; cursor: pointer; min-height: 2rem; }
+button:disabled { opacity: 0.4; cursor: default; }
+.main-actions { padding: 12px 16px 0; }
+.row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.btn-format {
+  min-height: 44px; flex: 1; border: none; border-radius: var(--radius);
+  background: #0f766e; color: #fff; padding: 0 16px; font-size: 16px; font-weight: 700;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.15);
+}
+.btn-flatten {
+  min-height: 44px; flex: 1; border-radius: var(--radius);
+  border: 2px solid #0f766e; background: var(--surface); color: #0f766e;
+  padding: 0 16px; font-size: 16px; font-weight: 700;
+}
+.btn-sub {
+  min-height: 44px; border-radius: var(--radius);
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  padding: 0 16px; font-size: 14px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+@media (min-width: 640px) { .btn-format, .btn-flatten { flex: none; padding: 0 32px; } }
+.sub-actions { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.btn-pill {
+  border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); padding: 6px 14px; font-size: 14px;
+}
+.btn-pill.danger { color: #dc2626; }
+.filename { margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim); }
+.editor-wrap { display: flex; flex: 1; flex-direction: column; padding: 12px 16px 0; }
+.editor-box {
+  position: relative; min-height: 320px; flex: 1; overflow: hidden;
+  border-radius: var(--radius); box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+  background: #1c222b;
+}
+.editor-shared {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans Mono CJK JP", monospace;
+  font-size: 15px; line-height: 1.8; padding: 16px;
+  white-space: pre-wrap; overflow-wrap: break-word; letter-spacing: 0;
+}
+#backdrop { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#backdrop pre { margin: 0; min-height: 100%; color: #e8e6df; }
+#editor {
+  position: absolute; inset: 0; width: 100%; height: 100%; resize: none;
+  background: transparent; outline: none; border: none;
+  color: transparent; caret-color: #2dd4bf; scrollbar-width: none;
+}
+#editor::-webkit-scrollbar { display: none; }
+#editor::selection { background: rgba(45, 212, 191, 0.3); }
+.stats {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 4px;
+  padding: 8px 0; font-size: 12px; color: var(--dim);
+}
+.stats .saved { margin-left: auto; }
+.panel {
+  margin-bottom: 8px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface); padding: 8px 12px; font-size: 14px;
+}
+.panel.ok { border-color: rgba(15,118,110,0.3); background: rgba(15,118,110,0.1); }
+.panel.ng { border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); }
+.panel .ok-text { font-weight: 500; color: #115e59; }
+.panel .ng-title { font-weight: 700; color: #b91c1c; }
+@media (prefers-color-scheme: dark) {
+  .panel .ok-text { color: #5eead4; }
+  .panel .ng-title { color: #fca5a5; }
+}
+.err-list { margin: 4px 0 0; padding: 0; list-style: none; }
+.err-list li { margin-top: 4px; }
+.err-jump {
+  background: none; border: none; padding: 0; min-height: 0; text-align: left;
+  color: #b91c1c; text-decoration: underline dotted; font-size: 14px;
+}
+@media (prefers-color-scheme: dark) { .err-jump { color: #fca5a5; } }
+.btn-jump {
+  margin-left: 8px; border: none; border-radius: 999px; background: #0f766e;
+  color: #fff; padding: 4px 12px; font-size: 12px; font-weight: 700; min-height: 0;
+}
+.summary { padding: 0 16px 24px; }
+.summary-inner {
+  border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface);
+  padding: 12px; font-size: 12px; line-height: 1.7; color: var(--dim);
+}
+#toast {
+  position: fixed; left: 0; right: 0; bottom: 24px; z-index: 30;
+  display: none; justify-content: center; padding: 0 16px; pointer-events: none;
+}
+#toast p {
+  margin: 0; border-radius: 999px; background: #1c222b; color: #fff;
+  padding: 8px 16px; font-size: 14px; font-weight: 500; box-shadow: 0 10px 15px rgba(0,0,0,0.3);
+}
+/* Settings dialog */
+#settingsOverlay {
+  position: fixed; inset: 0; z-index: 20; display: none;
+  align-items: flex-end; justify-content: center; background: rgba(0,0,0,0.5);
+}
+@media (min-width: 640px) { #settingsOverlay { align-items: center; } }
+.settings-sheet {
+  max-height: 88vh; width: 100%; max-width: 36rem; overflow-y: auto;
+  border-radius: 16px 16px 0 0; background: var(--surface); color: var(--text);
+  box-shadow: 0 20px 25px rgba(0,0,0,0.3);
+}
+@media (min-width: 640px) { .settings-sheet { border-radius: 16px; } }
+.settings-head {
+  position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--border); background: var(--surface); padding: 12px 16px; z-index: 1;
+}
+.settings-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.btn-close {
+  display: inline-flex; width: 36px; height: 36px; align-items: center; justify-content: center;
+  border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text);
+  font-size: 16px;
+}
+.settings-body { padding: 16px; }
+.settings-body section { margin-bottom: 24px; }
+.settings-body h3 { margin: 0; font-size: 14px; font-weight: 700; }
+.section-note { margin: 4px 0 0; font-size: 12px; line-height: 1.7; color: var(--dim); }
+.radio-row { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-radio {
+  border-radius: 999px; padding: 6px 14px; font-size: 14px;
+  border: 1px solid var(--border); background: transparent; color: var(--text);
+}
+.btn-radio.active { background: #0f766e; color: #fff; font-weight: 700; border-color: #0f766e; }
+.count-row { margin-top: 12px; display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.count-ctrl { display: flex; align-items: center; gap: 8px; }
+.btn-step {
+  width: 36px; height: 36px; border-radius: 999px; border: 1px solid var(--border);
+  background: transparent; color: var(--text); font-size: 16px; font-weight: 700;
+}
+#spaceCount {
+  width: 64px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: transparent; color: var(--text); padding: 6px 8px; text-align: center; font-size: 14px;
+}
+.check-row { margin-top: 8px; display: flex; cursor: pointer; align-items: flex-start; gap: 12px; font-size: 14px; }
+.check-row input { margin-top: 2px; width: 20px; height: 20px; flex-shrink: 0; accent-color: #0f766e; }
+.pair-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.btn-mini {
+  border-radius: 999px; border: 1px solid var(--border); background: transparent;
+  color: var(--text); padding: 4px 12px; font-size: 12px; min-height: 0;
+}
+.width-label { margin: 12px 0 0; font-size: 12px; font-weight: 700; letter-spacing: 0.05em; color: var(--dim); }
+.pair-grid { margin-top: 6px; display: grid; grid-template-columns: 1fr; gap: 6px; }
+@media (min-width: 420px) { .pair-grid { grid-template-columns: 1fr 1fr; } }
+.pair-item {
+  display: flex; cursor: pointer; align-items: center; gap: 10px;
+  border-radius: var(--radius); border: 1px solid var(--border); padding: 8px 12px; font-size: 14px;
+}
+.pair-item.on { border-color: rgba(15,118,110,0.5); background: rgba(15,118,110,0.05); }
+.pair-item input { width: 20px; height: 20px; flex-shrink: 0; accent-color: #0f766e; }
+.pair-chars { width: 48px; flex-shrink: 0; text-align: center; font-size: 16px; font-weight: 700; }
+.sym-row { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-sym {
+  width: 40px; height: 40px; border-radius: var(--radius); font-size: 16px; font-weight: 700;
+  border: 1px solid var(--border); background: transparent; color: var(--text);
+}
+.btn-sym.active { background: #0f766e; color: #fff; border-color: #0f766e; }
+.field-label { margin-top: 12px; display: block; font-size: 14px; }
+#breakSymbolsInput {
+  margin-top: 4px; width: 100%; border-radius: var(--radius); border: 1px solid var(--border);
+  background: transparent; color: var(--text); padding: 8px 12px; font-size: 14px;
+}
+.reset-section { border-top: 1px solid var(--border); padding-top: 16px; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="main-actions">
+  <div class="row">
+    <button type="button" id="btnFormat" class="btn-format">整形する</button>
+    <button type="button" id="btnFlatten" class="btn-flatten">一行化する</button>
+    <button type="button" id="btnUndo" class="btn-sub">元に戻す</button>
+    <button type="button" id="btnSettings" class="btn-sub" aria-haspopup="dialog">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+      設定
+    </button>
+  </div>
+  <div class="sub-actions">
+    <input type="file" id="fileInput" accept=".txt,.md,.text,text/plain" class="hidden" aria-label="開くファイルを選択">
+    <button type="button" id="btnOpen" class="btn-pill">ファイルを開く</button>
+    <button type="button" id="btnSave" class="btn-pill">ファイルに保存</button>
+    <button type="button" id="btnCopy" class="btn-pill">コピー</button>
+    <button type="button" id="btnClear" class="btn-pill danger">消去</button>
+    <span class="filename" id="fileNameLabel">text.txt</span>
+  </div>
+</div>
+
+<div class="editor-wrap">
+  <div class="editor-box">
+    <div id="backdrop" aria-hidden="true"><pre id="backdropPre" class="editor-shared"></pre></div>
+    <textarea id="editor" class="editor-shared" aria-label="編集エリア" spellcheck="false"></textarea>
+  </div>
+  <div class="stats">
+    <span id="statChars">0 文字</span>
+    <span id="statLines">0 行</span>
+    <span id="statPairs">括弧 0 組</span>
+    <span id="statDepth">最大深度 0</span>
+    <span id="statCursor">カーソル 1 行 1 列</span>
+    <span class="saved" id="savedLabel">自動保存</span>
+  </div>
+  <div id="activePanel" class="panel hidden"></div>
+  <div id="checkPanel" class="panel hidden"></div>
+</div>
+
+<div class="summary">
+  <div class="summary-inner" id="summaryText"></div>
+</div>
+
+<div id="settingsOverlay">
+  <div class="settings-sheet" role="dialog" aria-modal="true" aria-label="設定">
+    <div class="settings-head">
+      <h2>設定</h2>
+      <button type="button" id="btnCloseSettings" class="btn-close" aria-label="設定を閉じる">✕</button>
+    </div>
+    <div class="settings-body">
+      <section>
+        <h3>インデントの方式</h3>
+        <div class="radio-row" role="radiogroup" aria-label="インデントの方式" id="indentKindRow"></div>
+        <div class="count-row" id="spaceCountRow">
+          <label for="spaceCount">1レベルあたりの個数</label>
+          <div class="count-ctrl">
+            <button type="button" class="btn-step" id="btnSpaceMinus" aria-label="スペースの個数を減らす">−</button>
+            <input id="spaceCount" type="number" min="1" max="16" step="1">
+            <button type="button" class="btn-step" id="btnSpacePlus" aria-label="スペースの個数を増やす">＋</button>
+          </div>
+          <span style="font-size:12px;color:var(--dim)">（1〜16）</span>
+        </div>
+        <p class="section-note" id="indentPreview"></p>
+      </section>
+
+      <section>
+        <h3>開き括弧の前で改行</h3>
+        <label class="check-row">
+          <input type="checkbox" id="chkBreakBeforeOpen">
+          <span>開き括弧の直前で改行する</span>
+        </label>
+        <p class="section-note">オンにすると、開き括弧が行の先頭に来るように整形します（例: 「彼は」→改行→「（…」）。オフのときは、開き括弧は前の文章に続けて置かれます。</p>
+      </section>
+
+      <section>
+        <div class="pair-head">
+          <h3>括弧の定義</h3>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn-mini" id="btnPairsAll">すべて有効</button>
+            <button type="button" class="btn-mini" id="btnPairsNone">すべて無効</button>
+          </div>
+        </div>
+        <p class="section-note">有効にした括弧だけが、色付け・対応チェック・整形の対象になります。</p>
+        <div id="pairGroups"></div>
+      </section>
+
+      <section>
+        <h3>改行する記号（インデントなし）</h3>
+        <p class="section-note">ここで指定した記号の直後で改行します。括弧と違い、インデントの深さは変わりません。1文字ずつ複数指定できます。</p>
+        <div class="sym-row" id="symPresets"></div>
+        <label class="field-label" for="breakSymbolsInput">記号を直接入力</label>
+        <input id="breakSymbolsInput" type="text" placeholder="例: |,;.、。">
+        <p class="section-note">空白は無視されます。括弧として有効な文字は、記号ではなく括弧として扱われます。</p>
+      </section>
+
+      <section class="reset-section">
+        <button type="button" class="btn-pill" id="btnResetSettings">設定を初期状態に戻す</button>
+        <p class="section-note">設定は自動保存され、次回開いたときも引き継がれます。</p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="toast"><p id="toastText"></p></div>
+
+<script>
+"use strict";
+// Bracket definitions, analysis, formatting and flattening.
+// Ported 1:1 from the Space version's client/src/brackets.ts (v2, settings feature).
+const BRACKET_PAIRS = [
+{ id: "paren-half", open: "(", close: ")", name: "小かっこ", width: "半角"},
+{ id: "bracket-half", open: "[", close: "]", name: "大かっこ", width: "半角"},
+{ id: "brace-half", open: "{", close: "}", name: "中かっこ", width: "半角"},
+{ id: "paren-full", open: "（", close: "）", name: "小かっこ", width: "全角"},
+{ id: "bracket-full", open: "［", close: "］", name: "大かっこ", width: "全角"},
+{ id: "brace-full", open: "｛", close: "｝", name: "中かっこ", width: "全角"},
+{ id: "sumitsuki", open: "\u3010", close: "\u3011", name: "隅付き括弧", width: "全角"},
+{ id: "kagi", open: "「", close: "」", name: "鉤括弧", width: "全角"},
+{ id: "kagi-double", open: "『", close: "』", name: "二重鉤括弧", width: "全角"},
+{ id: "yama", open: "〈", close: "〉", name: "山括弧", width: "全角"},
+{ id: "yama-double", open: "《", close: "》", name: "二重山括弧", width: "全角"},
+{ id: "kikko", open: "〔", close: "〕", name: "亀甲括弧", width: "全角"},
+];
+const ALL_PAIR_IDS = BRACKET_PAIRS.map((p) => p.id);
+const DEFAULT_SETTINGS = {
+indentKind: "spaces",
+spaceCount: 2,
+breakBeforeOpen: false,
+enabledPairs: [...ALL_PAIR_IDS],
+breakSymbols: "",
+};
+function indentUnitOf(settings) {
+if (settings.indentKind === "tab") return "\t";
+if (settings.indentKind === "fullwidth") return "　";
+const n = Math.min(16, Math.max(1, Math.floor(settings.spaceCount) || 2));
+return " ".repeat(n);
+}
+function settingsFromLegacyIndent(indentUnit) {
+if (indentUnit === "\t") return {...DEFAULT_SETTINGS, indentKind: "tab"};
+if (indentUnit === "　") return {...DEFAULT_SETTINGS, indentKind: "fullwidth"};
+if (/^ +$/.test(indentUnit)) {
+return {...DEFAULT_SETTINGS, indentKind: "spaces", spaceCount: Math.min(16, Math.max(1, indentUnit.length))};
+}
+return {...DEFAULT_SETTINGS};
+}
+function normalizeSettings(raw) {
+if (typeof raw!== "object" || raw === null) return {...DEFAULT_SETTINGS};
+const r = raw;
+const indentKind =
+r.indentKind === "tab" || r.indentKind === "spaces" || r.indentKind === "fullwidth"
+? r.indentKind: DEFAULT_SETTINGS.indentKind;
+const spaceCount =
+typeof r.spaceCount === "number" && Number.isFinite(r.spaceCount)
+? Math.min(16, Math.max(1, Math.floor(r.spaceCount))): DEFAULT_SETTINGS.spaceCount;
+const breakBeforeOpen =
+typeof r.breakBeforeOpen === "boolean"? r.breakBeforeOpen: DEFAULT_SETTINGS.breakBeforeOpen;
+const enabledPairs = Array.isArray(r.enabledPairs)
+? r.enabledPairs.filter((id) => typeof id === "string" && ALL_PAIR_IDS.includes(id))
+: [...ALL_PAIR_IDS];
+const breakSymbols = typeof r.breakSymbols === "string"? r.breakSymbols.slice(0, 64): "";
+return { indentKind, spaceCount, breakBeforeOpen, enabledPairs, breakSymbols};
+}
+function mapsForPairs(pairIds) {
+const openToClose = {};
+const closeToOpen = {};
+for (const pair of BRACKET_PAIRS) {
+if (!pairIds.has(pair.id)) continue;
+openToClose[pair.open] = pair.close;
+closeToOpen[pair.close] = pair.open;
+}
+return { openToClose, closeToOpen};
+}
+const ALL_MAPS = mapsForPairs(new Set(ALL_PAIR_IDS));
+function has(map, ch) {
+return ch!== "" && Object.prototype.hasOwnProperty.call(map, ch);
+}
+function analyzeBrackets(text, maps) {
+maps = maps || ALL_MAPS;
+const brackets = [];
+const byIndex = new Map();
+const errors = [];
+const stack = [];
+let pairCount = 0;
+let maxDepth = 0;
+const register = (info) => { brackets.push(info); byIndex.set(info.index, info);};
+for (let i = 0; i < text.length; i++) {
+const ch = text.charAt(i);
+if (has(maps.openToClose, ch)) {
+const depth = stack.length;
+if (depth + 1 > maxDepth) maxDepth = depth + 1;
+stack.push({ index: i, char: ch, depth});
+} else if (has(maps.closeToOpen, ch)) {
+const expectedOpen = maps.closeToOpen[ch]?? "";
+const top = stack.length > 0? stack[stack.length - 1]: undefined;
+if (!top) {
+const message = `「${ch}」に対応する開き括弧がありません`;
+register({ index: i, char: ch, depth: 0, match: null, error: message});
+errors.push({ index: i, message});
+} else if (top.char === expectedOpen) {
+stack.pop();
+pairCount++;
+register({ index: top.index, char: top.char, depth: top.depth, match: i, error: null});
+register({ index: i, char: ch, depth: top.depth, match: top.index, error: null});
+} else {
+const message = `「${ch}」の対応が「${top.char}」（${top.index + 1}文字目）と種類が合いません`;
+register({ index: i, char: ch, depth: top.depth, match: null, error: message});
+errors.push({ index: i, message});
+}
+}
+}
+for (const entry of stack) {
+const message = `「${entry.char}」が閉じられていません`;
+register({ index: entry.index, char: entry.char, depth: entry.depth, match: null, error: message});
+errors.push({ index: entry.index, message});
+}
+brackets.sort((a, b) => a.index - b.index);
+errors.sort((a, b) => a.index - b.index);
+return { brackets, byIndex, pairCount, maxDepth, errors};
+}
+function isCollapsibleWs(ch) {
+return ch === " " || ch === "\t" || ch === "\n" || ch === "\r";
+}
+function formatText(src, options) {
+const maps = options.maps?? ALL_MAPS;
+const indentUnit = options.indentUnit;
+const breakSet = new Set();
+for (const ch of options.breakSymbols) {
+if (!isCollapsibleWs(ch)) breakSet.add(ch);
+}
+let out = "";
+let depth = 0;
+let lineHasContent = false;
+let pendingSpace = false;
+let pendingBreak = false;
+const newline = () => {
+out += "\n" + indentUnit.repeat(depth);
+lineHasContent = false;
+pendingSpace = false;
+pendingBreak = false;
+};
+for (let i = 0; i < src.length; i++) {
+const ch = src.charAt(i);
+if (isCollapsibleWs(ch)) {
+if (lineHasContent &&!pendingBreak) pendingSpace = true;
+continue;
+}
+if (has(maps.openToClose, ch)) {
+if (pendingBreak) {
+newline();
+} else if (options.breakBeforeOpen && lineHasContent) {
+newline();
+} else if (pendingSpace && lineHasContent) {
+out += " ";
+}
+pendingSpace = false;
+pendingBreak = false;
+out += ch;
+lineHasContent = true;
+depth++;
+let j = i + 1;
+while (j < src.length && isCollapsibleWs(src.charAt(j))) j++;
+const next = src.charAt(j);
+if (next!== "" && next!== maps.openToClose[ch]) {
+newline();
+}
+continue;
+}
+if (has(maps.closeToOpen, ch)) {
+pendingBreak = false;
+pendingSpace = false;
+depth = Math.max(0, depth - 1);
+const matchingOpen = maps.closeToOpen[ch]?? "";
+if (lineHasContent) {
+if (!out.endsWith(matchingOpen)) newline();
+} else {
+const nl = out.lastIndexOf("\n");
+if (nl >= 0) out = out.slice(0, nl + 1) + indentUnit.repeat(depth);
+}
+out += ch;
+lineHasContent = true;
+continue;
+}
+if (pendingBreak &&!breakSet.has(ch)) {
+newline();
+}
+if (pendingSpace && lineHasContent) out += " ";
+pendingSpace = false;
+out += ch;
+lineHasContent = true;
+if (breakSet.has(ch)) pendingBreak = true;
+}
+return out.replace(/\s+$/, "");
+}
+function flattenText(src) {
+const lines = src.split(/\r\n|\r|\n/);
+let out = "";
+for (const raw of lines) {
+const line = raw.replace(/^\s+/, "").replace(/\s+$/, "");
+if (line === "") continue;
+if (out!== "") {
+const prev = out.charAt(out.length - 1);
+const next = line.charAt(0);
+if (/[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next)) out += " ";
+}
+out += line;
+}
+return out;
+}
+function lineColOf(text, index) {
+let line = 1;
+let lineStart = 0;
+const stop = Math.min(index, text.length);
+for (let i = 0; i < stop; i++) {
+if (text.charAt(i) === "\n") { line++; lineStart = i + 1;}
+}
+return { line, col: index - lineStart + 1};
+}
+function bracketIndexAtCursor(text, cursor, maps) {
+maps = maps || ALL_MAPS;
+const isBracketChar = (ch) => has(maps.openToClose, ch) || has(maps.closeToOpen, ch);
+if (cursor > 0 && isBracketChar(text.charAt(cursor - 1))) return cursor - 1;
+if (cursor < text.length && isBracketChar(text.charAt(cursor))) return cursor;
+return null;
+}
+
+
+// ===== App (standalone PWA port of the Space app) =====
+// Persistence: localStorage instead of the Space's server save.
+// Keys keep the same semantics: text, settings JSON, saved timestamp.
+const LS_TEXT = "kakko-editor:text";
+const LS_SETTINGS = "kakko-editor:settings";
+const LS_LEGACY_INDENT = "kakko-editor:indentUnit";
+const LS_SAVED_AT = "kakko-editor:savedAt";
+
+const DEPTH_COLORS = ["#f59e0b", "#2dd4bf", "#fb7185", "#38bdf8", "#a3e635", "#f0abfc"];
+const INDENT_KIND_OPTIONS = [
+  { value: "spaces", label: "半角スペース" },
+  { value: "tab", label: "タブ" },
+  { value: "fullwidth", label: "全角スペース" },
+];
+const BREAK_SYMBOL_PRESETS = ["|", ",", ";", ".", "、", "。", "，", "．", "：", "・"];
+const PLACEHOLDER = "ここにテキストを入力するか、ファイルを開いてください。\n例: 彼は(笑いながら)「明日は(必ず)来る」と言った。";
+
+const $ = (id) => document.getElementById(id);
+const editor = $("editor");
+const backdrop = $("backdrop");
+const backdropPre = $("backdropPre");
+
+let text = "";
+let settings = { ...DEFAULT_SETTINGS };
+let fileName = "text.txt";
+let cursor = 0;
+let historyStack = [];
+let savedAt = null;
+let dirty = false;
+let saveTimer = null;
+let toastTimer = null;
+
+function loadState() {
+  try {
+    text = localStorage.getItem(LS_TEXT) || "";
+    const rawSettings = localStorage.getItem(LS_SETTINGS);
+    if (rawSettings) {
+      try {
+        settings = normalizeSettings(JSON.parse(rawSettings));
+      } catch {
+        settings = settingsFromLegacyIndent(localStorage.getItem(LS_LEGACY_INDENT) || "");
+      }
+    } else {
+      settings = settingsFromLegacyIndent(localStorage.getItem(LS_LEGACY_INDENT) || "");
+    }
+    savedAt = localStorage.getItem(LS_SAVED_AT);
+  } catch {
+    text = "";
+    settings = { ...DEFAULT_SETTINGS };
+  }
+  editor.value = text;
+}
+
+function scheduleSave() {
+  dirty = true;
+  renderSaved();
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, 800);
+}
+
+function saveNow() {
+  try {
+    localStorage.setItem(LS_TEXT, text);
+    localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
+    localStorage.setItem(LS_LEGACY_INDENT, indentUnitOf(settings));
+    savedAt = new Date().toISOString();
+    localStorage.setItem(LS_SAVED_AT, savedAt);
+  } catch { /* storage full / unavailable: keep editing in memory */ }
+  dirty = false;
+  renderSaved();
+}
+
+function currentMaps() {
+  return mapsForPairs(new Set(settings.enabledPairs));
+}
+
+function flashNotice(message) {
+  $("toastText").textContent = message;
+  $("toast").style.display = "flex";
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("toast").style.display = "none"; }, 2600);
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function render() {
+  const maps = currentMaps();
+  const analysis = analyzeBrackets(text, maps);
+  const activeIndex = bracketIndexAtCursor(text, cursor, maps);
+  const activeInfo = activeIndex != null ? analysis.byIndex.get(activeIndex) : undefined;
+  const activeMatch = activeInfo && activeInfo.match != null ? activeInfo.match : null;
+
+  // Backdrop with coloured brackets
+  if (text === "") {
+    backdropPre.innerHTML = '<span style="color:#5f6b7a">' + escapeHtml(PLACEHOLDER) + "</span>";
+  } else {
+    let html = "";
+    let last = 0;
+    for (const b of analysis.brackets) {
+      if (b.index > last) html += escapeHtml(text.slice(last, b.index));
+      const isActive = b.index === activeIndex || b.index === activeMatch;
+      const color = b.error ? "#f87171" : DEPTH_COLORS[b.depth % DEPTH_COLORS.length];
+      let style = "color:" + color + ";font-weight:700;border-radius:3px;";
+      style += "background-color:" + (b.error ? "rgba(248,113,113,0.22)" : isActive ? "rgba(45,212,191,0.38)" : "transparent") + ";";
+      if (b.error) style += "text-decoration:underline wavy #f87171;";
+      if (isActive && !b.error) style += "box-shadow:0 0 0 1px rgba(45,212,191,0.7);";
+      html += '<span data-bidx="' + b.index + '" style="' + style + '">' + escapeHtml(b.char) + "</span>";
+      last = b.index + 1;
+    }
+    if (last < text.length) html += escapeHtml(text.slice(last));
+    if (text.endsWith("\n")) html += " ";
+    backdropPre.innerHTML = html;
+  }
+  syncScroll();
+
+  // Stats
+  const lineCount = text === "" ? 0 : text.split("\n").length;
+  const cursorPos = lineColOf(text, cursor);
+  $("statChars").textContent = text.length.toLocaleString() + " 文字";
+  $("statLines").textContent = lineCount.toLocaleString() + " 行";
+  $("statPairs").textContent = "括弧 " + analysis.pairCount + " 組";
+  $("statDepth").textContent = "最大深度 " + analysis.maxDepth;
+  $("statCursor").textContent = "カーソル " + cursorPos.line + " 行 " + cursorPos.col + " 列";
+
+  // Buttons
+  $("btnFormat").disabled = text === "";
+  $("btnFlatten").disabled = text === "";
+  $("btnSave").disabled = text === "";
+  $("btnCopy").disabled = text === "";
+  $("btnClear").disabled = text === "";
+  $("btnUndo").disabled = historyStack.length === 0;
+  $("fileNameLabel").textContent = fileName;
+
+  // Active pair panel
+  const activePanel = $("activePanel");
+  if (activeInfo && activeInfo.error) {
+    activePanel.className = "panel";
+    activePanel.innerHTML = "";
+    const span = document.createElement("span");
+    span.style.color = "#dc2626";
+    span.textContent = activeInfo.error;
+    activePanel.appendChild(span);
+  } else if (activeInfo && activeInfo.match != null) {
+    activePanel.className = "panel";
+    activePanel.innerHTML = "";
+    const pos = lineColOf(text, activeInfo.match);
+    const span = document.createElement("span");
+    span.textContent = "対応する括弧: 「" + text.charAt(activeInfo.match) + "」 （" + pos.line + " 行 " + pos.col + " 列）― タップで移動";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-jump";
+    btn.textContent = "対応先へ移動";
+    const target = activeInfo.match;
+    btn.addEventListener("click", () => jumpTo(target));
+    activePanel.appendChild(span);
+    activePanel.appendChild(btn);
+  } else {
+    activePanel.className = "panel hidden";
+    activePanel.innerHTML = "";
+  }
+
+  // Bracket check panel
+  const checkPanel = $("checkPanel");
+  if (text === "") {
+    checkPanel.className = "panel hidden";
+    checkPanel.innerHTML = "";
+  } else if (analysis.errors.length === 0) {
+    checkPanel.className = "panel ok";
+    checkPanel.innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "ok-text";
+    p.style.margin = "0";
+    p.textContent = "✓ 括弧の対応はすべて取れています（" + analysis.pairCount + " 組）";
+    checkPanel.appendChild(p);
+  } else {
+    checkPanel.className = "panel ng";
+    checkPanel.innerHTML = "";
+    const p = document.createElement("p");
+    p.className = "ng-title";
+    p.style.margin = "0";
+    p.textContent = "⚠ 括弧の対応に問題が " + analysis.errors.length + " 件あります";
+    checkPanel.appendChild(p);
+    const ul = document.createElement("ul");
+    ul.className = "err-list";
+    for (const err of analysis.errors.slice(0, 8)) {
+      const pos = lineColOf(text, err.index);
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "err-jump";
+      btn.textContent = pos.line + " 行 " + pos.col + " 列: " + err.message;
+      const idx = err.index;
+      btn.addEventListener("click", () => jumpTo(idx));
+      li.appendChild(btn);
+      ul.appendChild(li);
+    }
+    checkPanel.appendChild(ul);
+    if (analysis.errors.length > 8) {
+      const more = document.createElement("p");
+      more.style.cssText = "font-size:12px;color:var(--dim);margin:4px 0 0";
+      more.textContent = "ほか " + (analysis.errors.length - 8) + " 件";
+      checkPanel.appendChild(more);
+    }
+  }
+
+  // Settings summary
+  const enabledSummary = BRACKET_PAIRS.filter((p) => settings.enabledPairs.includes(p.id))
+    .map((p) => p.open + p.close).join(" ");
+  $("summaryText").textContent = "対応する括弧: " + (enabledSummary || "（なし）") +
+    "。括弧にカーソルを置くと対応先が強調されます。色は入れ子の深さごとに変わります。インデントの方式・改行ルール・括弧の定義は「設定」から変更できます。テキストと設定は自動保存されます。";
+}
+
+function renderSaved() {
+  $("savedLabel").textContent = dirty
+    ? "保存中…"
+    : savedAt
+      ? "自動保存済み " + new Date(savedAt).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" })
+      : "自動保存";
+}
+
+function syncScroll() {
+  backdrop.scrollTop = editor.scrollTop;
+  backdrop.scrollLeft = editor.scrollLeft;
+}
+
+function updateCursor() {
+  cursor = editor.selectionStart ?? 0;
+  render();
+}
+
+function jumpTo(index) {
+  editor.focus();
+  editor.setSelectionRange(index, index + 1);
+  cursor = index + 1;
+  render();
+  const span = backdropPre.querySelector('[data-bidx="' + index + '"]');
+  if (span) editor.scrollTop = Math.max(0, span.offsetTop - 72);
+  syncScroll();
+}
+
+function applyTransform(next, message) {
+  if (next === text) {
+    flashNotice("変更はありませんでした");
+    return;
+  }
+  historyStack = [...historyStack.slice(-29), text];
+  text = next;
+  editor.value = next;
+  cursor = 0;
+  editor.focus();
+  editor.setSelectionRange(0, 0);
+  editor.scrollTop = 0;
+  scheduleSave();
+  render();
+  flashNotice(message);
+}
+
+function handleFormat() {
+  applyTransform(
+    formatText(text, {
+      indentUnit: indentUnitOf(settings),
+      breakBeforeOpen: settings.breakBeforeOpen,
+      breakSymbols: settings.breakSymbols,
+      maps: currentMaps(),
+    }),
+    "整形しました"
+  );
+}
+
+function handleFlatten() {
+  applyTransform(flattenText(text), "一行化しました");
+}
+
+function handleUndo() {
+  const prev = historyStack[historyStack.length - 1];
+  if (prev === undefined) return;
+  historyStack = historyStack.slice(0, -1);
+  text = prev;
+  editor.value = prev;
+  cursor = 0;
+  scheduleSave();
+  render();
+  flashNotice("元に戻しました");
+}
+
+function handleClear() {
+  if (text === "") return;
+  historyStack = [...historyStack.slice(-29), text];
+  text = "";
+  editor.value = "";
+  cursor = 0;
+  scheduleSave();
+  render();
+  flashNotice("消去しました（元に戻すで復元できます）");
+  editor.focus();
+}
+
+async function handleFileOpen(file) {
+  const content = await file.text();
+  historyStack = [...historyStack.slice(-29), text];
+  text = content;
+  editor.value = content;
+  fileName = file.name;
+  cursor = 0;
+  scheduleSave();
+  render();
+  flashNotice("「" + file.name + "」を開きました");
+}
+
+function handleSaveFile() {
+  const name = fileName.toLowerCase().endsWith(".txt") ? fileName : fileName + ".txt";
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  flashNotice("「" + name + "」として保存しました");
+}
+
+async function handleCopy() {
+  try {
+    await navigator.clipboard.writeText(text);
+    flashNotice("全文をコピーしました");
+  } catch {
+    editor.focus();
+    editor.select();
+    document.execCommand("copy");
+    flashNotice("全文をコピーしました");
+  }
+}
+
+// ===== Settings UI =====
+function updateSettings(next) {
+  settings = next;
+  scheduleSave();
+  render();
+  renderSettings();
+}
+
+function renderSettings() {
+  // Indent kind radios
+  const row = $("indentKindRow");
+  row.innerHTML = "";
+  for (const opt of INDENT_KIND_OPTIONS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-radio" + (settings.indentKind === opt.value ? " active" : "");
+    btn.setAttribute("role", "radio");
+    btn.setAttribute("aria-checked", settings.indentKind === opt.value ? "true" : "false");
+    btn.textContent = opt.label;
+    const v = opt.value;
+    btn.addEventListener("click", () => updateSettings({ ...settings, indentKind: v }));
+    row.appendChild(btn);
+  }
+  $("spaceCountRow").style.display = settings.indentKind === "spaces" ? "flex" : "none";
+  $("spaceCount").value = settings.spaceCount;
+  $("btnSpaceMinus").disabled = settings.spaceCount <= 1;
+  $("btnSpacePlus").disabled = settings.spaceCount >= 16;
+  $("indentPreview").textContent = "現在のインデント: 「" + indentUnitOf(settings).replace(/\t/g, "→") + "」× 深さ";
+
+  // Break before open
+  $("chkBreakBeforeOpen").checked = settings.breakBeforeOpen;
+
+  // Bracket pair toggles grouped by width
+  const groups = $("pairGroups");
+  groups.innerHTML = "";
+  for (const width of ["半角", "全角"]) {
+    const label = document.createElement("p");
+    label.className = "width-label";
+    label.textContent = width;
+    groups.appendChild(label);
+    const grid = document.createElement("div");
+    grid.className = "pair-grid";
+    for (const pair of BRACKET_PAIRS.filter((p) => p.width === width)) {
+      const checked = settings.enabledPairs.includes(pair.id);
+      const item = document.createElement("label");
+      item.className = "pair-item" + (checked ? " on" : "");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = checked;
+      const id = pair.id;
+      cb.addEventListener("change", () => {
+        const has = settings.enabledPairs.includes(id);
+        updateSettings({
+          ...settings,
+          enabledPairs: has
+            ? settings.enabledPairs.filter((p) => p !== id)
+            : [...settings.enabledPairs, id],
+        });
+      });
+      const chars = document.createElement("span");
+      chars.className = "pair-chars";
+      chars.textContent = pair.open + " " + pair.close;
+      const name = document.createElement("span");
+      name.textContent = pair.name;
+      item.appendChild(cb);
+      item.appendChild(chars);
+      item.appendChild(name);
+      grid.appendChild(item);
+    }
+    groups.appendChild(grid);
+  }
+
+  // Break symbol presets
+  const presets = $("symPresets");
+  presets.innerHTML = "";
+  for (const sym of BREAK_SYMBOL_PRESETS) {
+    const active = settings.breakSymbols.includes(sym);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-sym" + (active ? " active" : "");
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+    btn.setAttribute("aria-label", "改行記号 " + sym + " を" + (active ? "解除" : "追加"));
+    btn.textContent = sym;
+    btn.addEventListener("click", () => {
+      const chars = [...settings.breakSymbols];
+      const idx = chars.indexOf(sym);
+      if (idx >= 0) chars.splice(idx, 1);
+      else chars.push(sym);
+      updateSettings({ ...settings, breakSymbols: chars.join("") });
+    });
+    presets.appendChild(btn);
+  }
+  const input = $("breakSymbolsInput");
+  if (document.activeElement !== input) input.value = settings.breakSymbols;
+}
+
+// ===== Wire up =====
+editor.addEventListener("input", () => {
+  text = editor.value;
+  cursor = editor.selectionStart ?? 0;
+  scheduleSave();
+  render();
+});
+editor.addEventListener("select", updateCursor);
+editor.addEventListener("click", updateCursor);
+editor.addEventListener("keyup", updateCursor);
+editor.addEventListener("scroll", syncScroll);
+
+$("btnFormat").addEventListener("click", handleFormat);
+$("btnFlatten").addEventListener("click", handleFlatten);
+$("btnUndo").addEventListener("click", handleUndo);
+$("btnClear").addEventListener("click", handleClear);
+$("btnSave").addEventListener("click", handleSaveFile);
+$("btnCopy").addEventListener("click", () => { void handleCopy(); });
+$("btnOpen").addEventListener("click", () => $("fileInput").click());
+$("fileInput").addEventListener("change", (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (file) void handleFileOpen(file);
+  e.target.value = "";
+});
+
+$("btnSettings").addEventListener("click", () => {
+  renderSettings();
+  $("settingsOverlay").style.display = "flex";
+});
+$("btnCloseSettings").addEventListener("click", () => {
+  $("settingsOverlay").style.display = "none";
+});
+$("settingsOverlay").addEventListener("click", (e) => {
+  if (e.target === $("settingsOverlay")) $("settingsOverlay").style.display = "none";
+});
+$("chkBreakBeforeOpen").addEventListener("change", (e) => {
+  updateSettings({ ...settings, breakBeforeOpen: e.target.checked });
+});
+$("spaceCount").addEventListener("change", (e) => {
+  const n = Number(e.target.value);
+  if (Number.isFinite(n)) {
+    updateSettings({ ...settings, spaceCount: Math.min(16, Math.max(1, Math.floor(n))) });
+  } else {
+    renderSettings();
+  }
+});
+$("btnSpaceMinus").addEventListener("click", () => {
+  updateSettings({ ...settings, spaceCount: Math.max(1, settings.spaceCount - 1) });
+});
+$("btnSpacePlus").addEventListener("click", () => {
+  updateSettings({ ...settings, spaceCount: Math.min(16, settings.spaceCount + 1) });
+});
+$("btnPairsAll").addEventListener("click", () => {
+  updateSettings({ ...settings, enabledPairs: [...ALL_PAIR_IDS] });
+});
+$("btnPairsNone").addEventListener("click", () => {
+  updateSettings({ ...settings, enabledPairs: [] });
+});
+$("breakSymbolsInput").addEventListener("input", (e) => {
+  updateSettings({ ...settings, breakSymbols: e.target.value });
+});
+$("btnResetSettings").addEventListener("click", () => {
+  updateSettings({ ...DEFAULT_SETTINGS, enabledPairs: [...ALL_PAIR_IDS] });
+});
+
+loadState();
+render();
+renderSaved();
+</script>
+<script>
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
