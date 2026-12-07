@@ -116,6 +116,16 @@ button:disabled { opacity: 0.4; cursor: default; }
   margin-left: 8px; border: none; border-radius: 999px; background: #0f766e;
   color: #fff; padding: 4px 12px; font-size: 12px; font-weight: 700; min-height: 0;
 }
+/* Fold (display-only): while any pair is folded, the highlighted backdrop
+   becomes the clickable surface and the textarea is hidden. The underlying
+   text data never changes. */
+.editor-box.fold-view #backdrop { pointer-events: auto; overflow: auto; background: #1c222b; }
+.editor-box.fold-view #editor { visibility: hidden; }
+#backdrop span[data-fold="1"] { cursor: pointer; }
+.fold-placeholder {
+  color: #7dd3fc; background: rgba(56,189,248,0.16); border-radius: 4px;
+  font-weight: 700; cursor: pointer; padding: 0 2px; white-space: nowrap;
+}
 .summary { padding: 0 16px 24px; }
 .summary-inner {
   border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface);
@@ -220,12 +230,13 @@ button:disabled { opacity: 0.4; cursor: default; }
     <button type="button" id="btnSave" class="btn-pill">ファイルに保存</button>
     <button type="button" id="btnCopy" class="btn-pill">コピー</button>
     <button type="button" id="btnClear" class="btn-pill danger">消去</button>
+    <button type="button" id="btnExpandAll" class="btn-pill hidden">すべて展開</button>
     <span class="filename" id="fileNameLabel">text.txt</span>
   </div>
 </div>
 
 <div class="editor-wrap">
-  <div class="editor-box">
+  <div class="editor-box" id="editorBox">
     <div id="backdrop" aria-hidden="true"><pre id="backdropPre" class="editor-shared"></pre></div>
     <textarea id="editor" class="editor-shared" aria-label="編集エリア" spellcheck="false"></textarea>
   </div>
@@ -526,6 +537,31 @@ if (cursor > 0 && isBracketChar(text.charAt(cursor - 1))) return cursor - 1;
 if (cursor < text.length && isBracketChar(text.charAt(cursor))) return cursor;
 return null;
 }
+// ===== Folding (display-only) =====
+// Folding never changes the text itself: a folded pair is only rendered as
+// open + placeholder + close. Fold state is a set of opening-bracket indexes.
+function foldInfoForBracket(text, maps, bracketIndex) {
+const analysis = analyzeBrackets(text, maps);
+const info = analysis.byIndex.get(bracketIndex);
+if (!info || info.match == null || info.error) return null;
+const isOpen = has(maps.openToClose, info.char);
+const open = isOpen ? bracketIndex : info.match;
+const close = isOpen ? info.match : bracketIndex;
+if (close - open < 2) return null; // empty pair: nothing to hide
+const inner = text.slice(open + 1, close);
+return { open, close, innerLength: inner.length, innerLines: inner.split("\n").length };
+}
+function validFoldMap(text, maps, foldedOpens) {
+const map = new Map();
+for (const open of foldedOpens) {
+const info = foldInfoForBracket(text, maps, open);
+if (info && info.open === open) map.set(open, info);
+}
+return map;
+}
+function foldPlaceholderText(info) {
+return " …" + info.innerLength + "文字" + (info.innerLines > 1 ? "・" + info.innerLines + "行" : "") + " ";
+}
 
 
 // ===== App (standalone PWA port of the Space app) =====
@@ -555,6 +591,8 @@ let settings = { ...DEFAULT_SETTINGS };
 let fileName = "text.txt";
 let cursor = 0;
 let historyStack = [];
+let foldedPairs = new Set();
+let inFoldView = false;
 let savedAt = null;
 let dirty = false;
 let saveTimer = null;
@@ -622,27 +660,48 @@ function render() {
   const activeInfo = activeIndex != null ? analysis.byIndex.get(activeIndex) : undefined;
   const activeMatch = activeInfo && activeInfo.match != null ? activeInfo.match : null;
 
-  // Backdrop with coloured brackets
+  // Backdrop with coloured brackets (folded pairs render as a placeholder)
+  const foldMap = validFoldMap(text, maps, foldedPairs);
+  foldedPairs = new Set(foldMap.keys());
+  inFoldView = foldedPairs.size > 0;
   if (text === "") {
     backdropPre.innerHTML = '<span style="color:#5f6b7a">' + escapeHtml(PLACEHOLDER) + "</span>";
   } else {
-    let html = "";
-    let last = 0;
-    for (const b of analysis.brackets) {
-      if (b.index > last) html += escapeHtml(text.slice(last, b.index));
+    const bracketSpan = (b) => {
       const isActive = b.index === activeIndex || b.index === activeMatch;
       const color = b.error ? "#f87171" : DEPTH_COLORS[b.depth % DEPTH_COLORS.length];
       let style = "color:" + color + ";font-weight:700;border-radius:3px;";
       style += "background-color:" + (b.error ? "rgba(248,113,113,0.22)" : isActive ? "rgba(45,212,191,0.38)" : "transparent") + ";";
       if (b.error) style += "text-decoration:underline wavy #f87171;";
       if (isActive && !b.error) style += "box-shadow:0 0 0 1px rgba(45,212,191,0.7);";
-      html += '<span data-bidx="' + b.index + '" style="' + style + '">' + escapeHtml(b.char) + "</span>";
-      last = b.index + 1;
+      const foldable = b.match != null && !b.error && Math.abs(b.match - b.index) >= 2;
+      return '<span data-bidx="' + b.index + '"' + (foldable ? ' data-fold="1" title="クリックで折りたたみ／展開"' : "") + ' style="' + style + '">' + escapeHtml(b.char) + "</span>";
+    };
+    let html = "";
+    let plain = "";
+    const flush = () => { if (plain !== "") { html += escapeHtml(plain); plain = ""; } };
+    for (let i = 0; i < text.length; i++) {
+      const fold = foldMap.get(i);
+      if (fold) {
+        flush();
+        html += bracketSpan(analysis.byIndex.get(fold.open));
+        html += '<span class="fold-placeholder" data-fold-open="' + fold.open + '" title="クリックで展開">' + escapeHtml(foldPlaceholderText(fold)) + "</span>";
+        html += bracketSpan(analysis.byIndex.get(fold.close));
+        i = fold.close;
+        continue;
+      }
+      const b = analysis.byIndex.get(i);
+      if (b) { flush(); html += bracketSpan(b); continue; }
+      plain += text.charAt(i);
     }
-    if (last < text.length) html += escapeHtml(text.slice(last));
+    flush();
     if (text.endsWith("\n")) html += " ";
     backdropPre.innerHTML = html;
   }
+  $("editorBox").classList.toggle("fold-view", inFoldView);
+  const expandBtn = $("btnExpandAll");
+  expandBtn.classList.toggle("hidden", !inFoldView);
+  if (inFoldView) expandBtn.textContent = "すべて展開（" + foldedPairs.size + "）";
   syncScroll();
 
   // Stats
@@ -686,6 +745,16 @@ function render() {
     btn.addEventListener("click", () => jumpTo(target));
     activePanel.appendChild(span);
     activePanel.appendChild(btn);
+    const foldInfo = foldInfoForBracket(text, maps, activeInfo.index);
+    if (foldInfo) {
+      const foldBtn = document.createElement("button");
+      foldBtn.type = "button";
+      foldBtn.className = "btn-jump";
+      foldBtn.textContent = foldedPairs.has(foldInfo.open) ? "展開する" : "折りたたむ";
+      const at = activeInfo.index;
+      foldBtn.addEventListener("click", () => toggleFoldAt(at));
+      activePanel.appendChild(foldBtn);
+    }
   } else {
     activePanel.className = "panel hidden";
     activePanel.innerHTML = "";
@@ -739,7 +808,7 @@ function render() {
   const enabledSummary = BRACKET_PAIRS.filter((p) => settings.enabledPairs.includes(p.id))
     .map((p) => p.open + p.close).join(" ");
   $("summaryText").textContent = "対応する括弧: " + (enabledSummary || "（なし）") +
-    "。括弧にカーソルを置くと対応先が強調されます。色は入れ子の深さごとに変わります。インデントの方式・改行ルール・括弧の定義は「設定」から変更できます。テキストと設定は自動保存されます。";
+    "。括弧にカーソルを置くと対応先が強調されます。色は入れ子の深さごとに変わります。括弧をクリックすると括弧内を折りたたみ／展開できます（表示だけの切り替えで、テキスト自体は変わりません）。インデントの方式・改行ルール・括弧の定義は「設定」から変更できます。テキストと設定は自動保存されます。";
 }
 
 function renderSaved() {
@@ -751,8 +820,27 @@ function renderSaved() {
 }
 
 function syncScroll() {
+  if (inFoldView) return; // fold view scrolls the backdrop itself
   backdrop.scrollTop = editor.scrollTop;
   backdrop.scrollLeft = editor.scrollLeft;
+}
+
+function toggleFoldAt(bracketIndex) {
+  const info = foldInfoForBracket(text, currentMaps(), bracketIndex);
+  if (!info) return false;
+  if (foldedPairs.has(info.open)) foldedPairs.delete(info.open);
+  else foldedPairs.add(info.open);
+  cursor = bracketIndex;
+  render();
+  return true;
+}
+
+function expandFoldsContaining(index) {
+  const maps = currentMaps();
+  for (const open of [...foldedPairs]) {
+    const info = foldInfoForBracket(text, maps, open);
+    if (info && index > info.open && index < info.close) foldedPairs.delete(open);
+  }
 }
 
 function updateCursor() {
@@ -761,16 +849,21 @@ function updateCursor() {
 }
 
 function jumpTo(index) {
+  expandFoldsContaining(index);
   editor.focus();
   editor.setSelectionRange(index, index + 1);
   cursor = index + 1;
   render();
   const span = backdropPre.querySelector('[data-bidx="' + index + '"]');
-  if (span) editor.scrollTop = Math.max(0, span.offsetTop - 72);
+  if (span) {
+    if (inFoldView) backdrop.scrollTop = Math.max(0, span.offsetTop - 72);
+    else editor.scrollTop = Math.max(0, span.offsetTop - 72);
+  }
   syncScroll();
 }
 
 function applyTransform(next, message) {
+  foldedPairs = new Set();
   if (next === text) {
     flashNotice("変更はありませんでした");
     return;
@@ -807,6 +900,7 @@ function handleUndo() {
   const prev = historyStack[historyStack.length - 1];
   if (prev === undefined) return;
   historyStack = historyStack.slice(0, -1);
+  foldedPairs = new Set();
   text = prev;
   editor.value = prev;
   cursor = 0;
@@ -818,6 +912,7 @@ function handleUndo() {
 function handleClear() {
   if (text === "") return;
   historyStack = [...historyStack.slice(-29), text];
+  foldedPairs = new Set();
   text = "";
   editor.value = "";
   cursor = 0;
@@ -830,6 +925,7 @@ function handleClear() {
 async function handleFileOpen(file) {
   const content = await file.text();
   historyStack = [...historyStack.slice(-29), text];
+  foldedPairs = new Set();
   text = content;
   editor.value = content;
   fileName = file.name;
@@ -963,10 +1059,28 @@ function renderSettings() {
 
 // ===== Wire up =====
 editor.addEventListener("input", () => {
+  foldedPairs = new Set();
   text = editor.value;
   cursor = editor.selectionStart ?? 0;
   scheduleSave();
   render();
+});
+editor.addEventListener("click", () => {
+  const idx = bracketIndexAtCursor(text, editor.selectionStart ?? cursor, currentMaps());
+  if (idx != null) toggleFoldAt(idx);
+});
+backdropPre.addEventListener("click", (e) => {
+  const ph = e.target.closest("[data-fold-open]");
+  if (ph) { toggleFoldAt(Number(ph.getAttribute("data-fold-open"))); return; }
+  const el = e.target.closest("[data-bidx]");
+  if (!el) return;
+  const idx = Number(el.getAttribute("data-bidx"));
+  if (!toggleFoldAt(idx)) { cursor = idx; render(); }
+});
+$("btnExpandAll").addEventListener("click", () => {
+  foldedPairs = new Set();
+  render();
+  editor.focus();
 });
 editor.addEventListener("select", updateCursor);
 editor.addEventListener("click", updateCursor);
