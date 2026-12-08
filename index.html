@@ -2145,14 +2145,14 @@ function startFlowNodeEdit(box) {
       start: input.selectionStart ?? 0, end: input.selectionEnd ?? 0,
     };
     flowEditPressSnapshot = { start: flowEditPress.start, end: flowEditPress.end, t: flowEditPress.t };
-    const fePressRef = flowEditPress;
-    setTimeout(() => {
-      if (flowEditPress === fePressRef && !fePressRef.moved) {
-        fePressRef.start = input.selectionStart ?? fePressRef.start;
-        fePressRef.end = input.selectionEnd ?? fePressRef.end;
-        flowEditPressSnapshot = { start: fePressRef.start, end: fePressRef.end, t: Date.now() };
-      }
-    }, 60);
+    if (flowEditPress.start === flowEditPress.end) {
+      try {
+        const measured = flowInputOffsetAtPoint(input, e.clientX);
+        flowEditPress.start = measured;
+        flowEditPress.end = measured;
+        flowEditPressSnapshot = { start: measured, end: measured, t: Date.now() };
+      } catch (_) {}
+    }
     startPressPoll(input, () => flowEditPress);
     if (feTimer) clearTimeout(feTimer);
     const lx = e.clientX;
@@ -2239,6 +2239,7 @@ function applyFlowAction(next, notice) {
 
 function showFlowMenu(clientX, clientY, title, build) {
   closeFlowMenu();
+  closeEditorMenu();
   cancelFlowNodeEdit();
   const menu = document.createElement("div");
   menu.className = "flow-menu";
@@ -2728,6 +2729,55 @@ function editorPosRect(pos) {
   const y = er.top + marker.offsetTop - editor.scrollTop;
   return { left: x, right: x + 2, top: y, bottom: y + lh };
 }
+// Measure the text offset at a screen point inside the editor, using
+// character rects in the mirror (same layout as the textarea). This does
+// not depend on the live selection at all, so the native long-press word
+// selection cannot contaminate the insertion position.
+function editorOffsetAtPoint(clientX, clientY) {
+  if (text === "") return 0;
+  editorPosRect(0); // ensures the mirror exists with editor styles
+  caretMirror.textContent = text;
+  const node = caretMirror.firstChild;
+  const len = text.length;
+  const mirrorRect = caretMirror.getBoundingClientRect();
+  const er = editor.getBoundingClientRect();
+  const targetY = clientY - er.top + editor.scrollTop;
+  const targetX = clientX - er.left + editor.scrollLeft;
+  const range = document.createRange();
+  const charRect = (i) => {
+    range.setStart(node, i);
+    range.setEnd(node, Math.min(i + 1, len));
+    return range.getBoundingClientRect();
+  };
+  const charTop = (i) => charRect(i).top - mirrorRect.top;
+  const charLeft = (i) => charRect(i).left - mirrorRect.left;
+  if (targetY < charTop(0)) return 0;
+  // First character of the line below the target line (or len).
+  let lo = 0;
+  let hi = len - 1;
+  let lineEnd = len;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (charTop(mid) > targetY + 1) { lineEnd = mid; hi = mid - 1; } else lo = mid + 1;
+  }
+  if (lineEnd === 0) return 0;
+  const lineTop = charTop(lineEnd - 1);
+  lo = 0; hi = lineEnd - 1;
+  let lineStart = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (charTop(mid) >= lineTop - 1) { lineStart = mid; hi = mid - 1; } else lo = mid + 1;
+  }
+  let best = lineStart;
+  let bestD = Infinity;
+  const lineEndX = charRect(lineEnd - 1).right - mirrorRect.left;
+  for (let off = lineStart; off <= lineEnd; off++) {
+    const x = off < lineEnd ? charLeft(off) : lineEndX;
+    const d = Math.abs(x - targetX);
+    if (d < bestD) { bestD = d; best = off; }
+  }
+  return best;
+}
 function editorBandRect(selStart, selEnd) {
   const a = editorPosRect(selStart);
   if (selEnd === selStart) return a;
@@ -2878,6 +2928,28 @@ function inferEditorDelimiter(pos) {
 
 // A small floating popover near the pressed position with just the two
 // inferred inserts — no long list covering the editor.
+// A ✘ close button pinned to a floating menu's top-right corner. The
+// insert menus no longer close on outside taps (so the caret / selection
+// can be adjusted while they are open); this button is the way to close.
+function addMenuCloseButton(menu, onClose, keepFocusEl) {
+  menu.style.paddingTop = "30px";
+  const x = document.createElement("button");
+  x.type = "button";
+  x.textContent = "✘";
+  x.title = "閉じる";
+  x.setAttribute("aria-label", "閉じる");
+  x.style.cssText = "position:absolute;top:6px;right:6px;width:auto;padding:2px 10px;";
+  if (keepFocusEl) {
+    x.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); });
+  }
+  x.addEventListener("click", (e) => {
+    e.stopPropagation();
+    onClose();
+    if (keepFocusEl) keepFocusEl.focus();
+  });
+  menu.appendChild(x);
+}
+
 function openEditorInsertMenu(clientX, clientY) {
   const snap = editorPressSnapshot && Date.now() - editorPressSnapshot.t < 3000 ? editorPressSnapshot : null;
   const selStart = snap ? snap.start : (editor.selectionStart ?? text.length);
@@ -2899,33 +2971,34 @@ function openEditorInsertMenu(clientX, clientY) {
     btn.addEventListener("click", onClick);
     menu.appendChild(btn);
   };
+  // The menu stays open across editor taps, so the target is read from
+  // the live selection (and re-inferred) at click time, not captured here.
   addItem(pair.open + " " + pair.close + "（" + pair.name + "・" + pair.width + "）" + (selected !== "" ? "で囲む" : "を挿入"), () => {
-    const next = text.slice(0, selStart) + pair.open + selected + pair.close + text.slice(selEnd);
-    if (selected !== "") {
-      const at = selStart + pair.open.length + selected.length + pair.close.length;
-      applyEditorInsert(next, at, at, "括弧で囲みました");
-    } else {
-      const at = selStart + pair.open.length;
-      applyEditorInsert(next, at, at, "括弧を挿入しました");
-    }
+    const s = editor.selectionStart ?? 0;
+    const e = editor.selectionEnd ?? s;
+    const sel = text.slice(s, e);
+    const p = inferEditorPair(s);
+    const next = text.slice(0, s) + p.open + sel + p.close + text.slice(e);
+    const at = s + p.open.length + sel.length + p.close.length;
+    applyEditorInsert(next, at, at, sel !== "" ? "括弧で囲みました" : "括弧を挿入しました");
   });
   addItem("「" + delim + "」を挿入", () => {
-    if (selected !== "") {
+    const s = editor.selectionStart ?? 0;
+    const e = editor.selectionEnd ?? s;
+    const sel = text.slice(s, e);
+    const d = inferEditorDelimiter(s);
+    if (sel !== "") {
       // With a range selected the text is kept: the delimiter goes on
       // both sides of the range instead of replacing it.
-      const next = text.slice(0, selStart) + delim + selected + delim + text.slice(selEnd);
-      const at = selStart + delim.length + selected.length + delim.length;
+      const next = text.slice(0, s) + d + sel + d + text.slice(e);
+      const at = s + d.length + sel.length + d.length;
       applyEditorInsert(next, at, at, "区切り文字を挿入しました");
     } else {
-      const next = text.slice(0, selStart) + delim + text.slice(selEnd);
-      applyEditorInsert(next, selStart + delim.length, selStart + delim.length, "区切り文字を挿入しました");
+      const next = text.slice(0, s) + d + text.slice(e);
+      applyEditorInsert(next, s + d.length, s + d.length, "区切り文字を挿入しました");
     }
   });
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.textContent = "キャンセル";
-  cancel.addEventListener("click", closeEditorMenu);
-  menu.appendChild(cancel);
+  addMenuCloseButton(menu, closeEditorMenu, null);
   document.body.appendChild(menu);
   let band = null;
   try { band = editorBandRect(selStart, selEnd); } catch (_) {}
@@ -2933,6 +3006,36 @@ function openEditorInsertMenu(clientX, clientY) {
   makeMenuDraggable(menu);
   editorMenuEl = menu;
   suppressEditorClick = true;
+}
+
+// Measure the character offset at a screen point inside the node edit
+// input (single line, short text — a linear scan over a mirror styled
+// like the input is fine).
+function flowInputOffsetAtPoint(input, clientX) {
+  const value = input.value;
+  if (value === "") return 0;
+  const cs = getComputedStyle(input);
+  const mirror = document.createElement("div");
+  mirror.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;left:-9999px;top:0;white-space:pre;box-sizing:border-box;";
+  for (const p of ["fontFamily", "fontSize", "fontWeight", "letterSpacing", "paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth", "textAlign"]) {
+    mirror.style[p] = cs[p];
+  }
+  mirror.style.width = input.offsetWidth + "px";
+  document.body.appendChild(mirror);
+  const ir = input.getBoundingClientRect();
+  const targetX = clientX - ir.left + (input.scrollLeft || 0);
+  let best = 0;
+  let bestD = Infinity;
+  for (let off = 0; off <= value.length; off++) {
+    mirror.textContent = value.slice(0, off);
+    const marker = document.createElement("span");
+    marker.textContent = "\u200b";
+    mirror.appendChild(marker);
+    const d = Math.abs(marker.offsetLeft - targetX);
+    if (d < bestD) { bestD = d; best = off; }
+  }
+  document.body.removeChild(mirror);
+  return best;
 }
 
 // The same floating insert menu for the flowchart node edit input. The
@@ -2967,9 +3070,11 @@ function openFlowEditInsertMenu(clientX, clientY) {
       e.stopPropagation();
       const cur = flowState.editing;
       if (!cur || cur.done) { closeEditorMenu(); return; }
+      // Live selection at click time (the menu stays open while it is
+      // adjusted); pair / delimiter are re-inferred for that position.
       const v = input.value;
-      const s = Math.min(selStart, v.length);
-      const en = Math.min(selEnd, v.length);
+      const s = Math.min(input.selectionStart ?? 0, v.length);
+      const en = Math.min(input.selectionEnd ?? s, v.length);
       const sel = v.slice(s, en);
       const r = apply(v, s, en, sel);
       input.value = r.value;
@@ -2981,23 +3086,20 @@ function openFlowEditInsertMenu(clientX, clientY) {
     menu.appendChild(btn);
   };
   addItem(pair.open + " " + pair.close + "（" + pair.name + "・" + pair.width + "）" + (selected !== "" ? "で囲む" : "を挿入"), (v, s, en, sel) => {
-    const nv = v.slice(0, s) + pair.open + sel + pair.close + v.slice(en);
-    return { value: nv, at: sel !== "" ? s + pair.open.length + sel.length + pair.close.length : s + pair.open.length };
+    const p = inferEditorPair(ed.start + s);
+    const nv = v.slice(0, s) + p.open + sel + p.close + v.slice(en);
+    return { value: nv, at: s + p.open.length + sel.length + p.close.length };
   });
   addItem("「" + delim + "」を挿入", (v, s, en, sel) => {
+    const d = inferEditorDelimiter(ed.start + s);
     if (sel !== "") {
-      const nv = v.slice(0, s) + delim + sel + delim + v.slice(en);
-      return { value: nv, at: s + delim.length + sel.length + delim.length };
+      const nv = v.slice(0, s) + d + sel + d + v.slice(en);
+      return { value: nv, at: s + d.length + sel.length + d.length };
     }
-    const nv = v.slice(0, s) + delim + v.slice(en);
-    return { value: nv, at: s + delim.length };
+    const nv = v.slice(0, s) + d + v.slice(en);
+    return { value: nv, at: s + d.length };
   });
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.textContent = "キャンセル";
-  cancel.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); });
-  cancel.addEventListener("click", (e) => { e.stopPropagation(); closeEditorMenu(); input.focus(); });
-  menu.appendChild(cancel);
+  addMenuCloseButton(menu, closeEditorMenu, input);
   document.body.appendChild(menu);
   const ir = input.getBoundingClientRect();
   placeFloatingMenu(menu, clientX, clientY, { left: ir.left, right: ir.right, top: ir.top, bottom: ir.bottom });
@@ -3016,6 +3118,7 @@ editor.addEventListener("input", () => {
 });
 editor.addEventListener("click", () => {
   if (suppressEditorClick) { suppressEditorClick = false; return; }
+  if (editorMenuEl) return; // adjusting the caret while the menu is open must not fold
   const idx = bracketIndexAtCursor(text, editor.selectionStart ?? cursor, currentMaps());
   if (idx != null) toggleFoldAt(idx);
 });
@@ -3032,18 +3135,18 @@ editor.addEventListener("pointerdown", (e) => {
     start: editor.selectionStart ?? 0, end: editor.selectionEnd ?? 0,
   };
   editorPressSnapshot = { start: editorPress.start, end: editorPress.end, t: editorPress.t };
-  // The browser places the caret at the touched point just after
-  // pointerdown; capture that position a moment later (before the native
-  // long-press has a chance to snap it to a word boundary) as the
-  // position the guard restores and the menu inserts at.
-  const pressRef = editorPress;
-  setTimeout(() => {
-    if (editorPress === pressRef && !pressRef.moved) {
-      pressRef.start = editor.selectionStart ?? pressRef.start;
-      pressRef.end = editor.selectionEnd ?? pressRef.end;
-      editorPressSnapshot = { start: pressRef.start, end: pressRef.end, t: Date.now() };
-    }
-  }, 60);
+  // With a collapsed caret, measure the pressed point directly: that —
+  // not whatever the native long-press later does to the selection — is
+  // the position the guard restores and the menu inserts at. A range
+  // already selected at pointerdown is treated as intentional and kept.
+  if (editorPress.start === editorPress.end) {
+    try {
+      const measured = editorOffsetAtPoint(e.clientX, e.clientY);
+      editorPress.start = measured;
+      editorPress.end = measured;
+      editorPressSnapshot = { start: measured, end: measured, t: Date.now() };
+    } catch (_) {}
+  }
   startPressPoll(editor, () => editorPress);
   if (editorLongTimer) clearTimeout(editorLongTimer);
   const lx = e.clientX;
@@ -3064,9 +3167,9 @@ editor.addEventListener("pointerup", () => {
   editorPress = null;
 });
 editor.addEventListener("pointercancel", () => { editorPress = null; });
-document.addEventListener("pointerdown", (e) => {
-  if (editorMenuEl && !(e.target && e.target.closest && e.target.closest(".flow-menu"))) closeEditorMenu();
-});
+// Note: the insert menu intentionally does NOT close on outside taps —
+// it stays open while the caret / selection is adjusted, and closes via
+// its ✘ button (or when another menu opens).
 backdropPre.addEventListener("click", (e) => {
   const ph = e.target.closest("[data-fold-open]");
   if (ph) { toggleFoldAt(Number(ph.getAttribute("data-fold-open"))); return; }
