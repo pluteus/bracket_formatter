@@ -98,6 +98,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 .flow-box { fill: var(--surface); stroke: var(--accent); stroke-width: 1.5; }
 .flow-node-editable { cursor: pointer; }
+.flow-node-folded { cursor: pointer; }
+.flow-node-folded .flow-box { stroke-dasharray: 5 3; opacity: 0.85; }
 .flow-node-editable:hover .flow-box { stroke-width: 2.6; }
 .flow-node-edit-input {
   position: absolute; z-index: 5; box-sizing: border-box;
@@ -156,6 +158,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .random-strip .rs-label { font-size: 11px; font-weight: 700; color: var(--accent); white-space: nowrap; padding-top: 3px; }
 #randomResultText {
   flex: 1; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; user-select: text;
+  white-space: pre-wrap;
 }
 .random-strip .btn-mini { flex: none; }
 .filename { margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim); }
@@ -394,7 +397,7 @@ button:disabled { opacity: 0.4; cursor: default; }
       <svg id="flowSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="テキストから生成したフローチャート"></svg>
     </div>
   </div>
-  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。ノード・矢印・注釈を長押しするとサブメニューが開きます（ノードの削除／選択肢の追加／複数選択／折りたたみ、矢印の重み付け、注釈の個数・セパレータ変更）。ノード編集中に文字列を選択すると「選択肢を追加（括弧で分割）」も使えます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。設定の「区切り文字」（初期設定は読点・ピリオド・セミコロン）で区切られた次のノードは、次の行へ折り返して表示します。ノードをクリックすると文字列をその場で編集でき、テキストエディタにも反映されます。Wildcard文法の重み指定（5:: など）がある括弧では各分岐の矢印に選択確率を表示し、マルチセレクト指定（$$）がある場合は直前のノードに注釈を表示します。</p>
+  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。ノード・矢印・注釈を長押しするとサブメニューが開きます（ノードの削除／選択肢の追加／複数選択／折りたたみ、矢印の重み付け、注釈の個数・セパレータ変更）。ノード編集中に文字列を選択すると「選択肢を追加（括弧で分割）」も使えます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。設定の「区切り文字」（初期設定は読点・ピリオド・セミコロン）で区切られた次のノードは、次の行へ折り返して表示します。文字列の編集は、ノードを長押ししたメニューの「文字列を編集」から行います（タップでの直接編集はしません）。折りたたんだ括弧は「{…}」の形で表示され、長押しで展開できます。Wildcard文法の重み指定（5:: など）がある括弧では各分岐の矢印に選択確率を表示し、マルチセレクト指定（$$）がある場合は第一選択肢のノードに注釈を表示します。</p>
 </div>
 
 <div id="settingsOverlay">
@@ -1016,30 +1019,23 @@ function findLastFlowTextInSegments(segments) {
 // Attach each multi-select group's annotation to the node immediately
 // before the group (the last content node of the preceding sibling). When
 // the group has no preceding node, fall back to its own first option node.
-function annotateFlowMultiSelects(segments, initialLast) {
-  // The annotation goes to the content node immediately before the group in
-  // document order — tracked across segment boundaries too, so a delimiter
-  // just before the group (e.g. "he has、{2$$…}") still annotates the
-  // preceding node ("he has"), never the group's first option ("apple").
-  // Only a group at the very start falls back to its own first option node.
-  let last = initialLast || null;
+function annotateFlowMultiSelects(segments) {
+  // The annotation goes on the group's first option node (the first choice),
+  // as the user asked to return to that scheme.
   for (const seg of segments) {
     for (const node of seg) {
-      if (node.kind === "text") { last = node; continue; }
+      if (node.kind !== "group") continue;
       if (node.multi) {
-        const target = last || findFirstFlowTextInSegments(node.segments);
+        const target = findFirstFlowTextInSegments(node.segments);
         if (target) {
           const note = flowMultiAnnotationText(node.multi);
           target.annotation = target.annotation ? target.annotation + " " + note : note;
           (target.annotationSources = target.annotationSources || []).push(node);
         }
       }
-      annotateFlowMultiSelects(node.segments, null);
-      const insideLast = findLastFlowTextInSegments(node.segments);
-      if (insideLast) last = insideLast;
+      annotateFlowMultiSelects(node.segments);
     }
   }
-  return last;
 }
 // Rebuild the full text after a flowchart node edit: the edited segment's
 // source range is replaced with the new string exactly as typed. Bracket or
@@ -1139,19 +1135,32 @@ function setFlowMultiSepText(src, group, value) {
 // including the source text between nodes — is kept as written.
 function generateRandomText(src, maps, breakSymbols, paragraphSymbols, rng) {
   rng = rng || Math.random;
-  const segments = parseFlow(src, maps, flowDelimiterSet(breakSymbols, maps, paragraphSymbols), flowParaSet(paragraphSymbols, maps));
+  const pSet = flowParaSet(paragraphSymbols, maps);
+  const segments = parseFlow(src, maps, flowDelimiterSet(breakSymbols, maps, paragraphSymbols), pSet);
+  // Source gaps inside a segment keep their line breaks, but the indent of
+  // a formatted source is folded away so generated lines start at column 0.
+  const foldIndent = (gap) => gap.replace(/\r?\n[ \t　]*/g, "\n");
   function resolveSegment(seg) {
     if (seg.length === 0) return "";
     let out = "";
     let cur = flowSegmentSpan(seg)[0];
     for (const n of seg) {
       const span = flowNodeSpan(n);
-      out += src.slice(cur, span[0]);
+      out += foldIndent(src.slice(cur, span[0]));
       out += resolveNode(n);
       cur = span[1];
     }
-    out += src.slice(cur, flowSegmentSpan(seg)[1]);
+    out += foldIndent(src.slice(cur, flowSegmentSpan(seg)[1]));
     return out;
+  }
+  // Between top-level segments, the separating delimiter becomes a line
+  // break: a paragraph delimiter (区切り文字) makes a blank line, any other
+  // delimiter (改行する記号) a single newline — whether or not the source
+  // itself was already broken there. Existing source breaks are kept.
+  function gapFor(seg, raw) {
+    const d = seg.delimBefore;
+    if (d && raw.includes(d)) return d + (pSet.has(d) ? "\n\n" : "\n");
+    return foldIndent(raw);
   }
   function resolveSpan(segs) {
     if (segs.length === 0) return "";
@@ -1159,11 +1168,11 @@ function generateRandomText(src, maps, breakSymbols, paragraphSymbols, rng) {
     let cur = flowSegmentSpan(segs[0])[0];
     for (const seg of segs) {
       const span = flowSegmentSpan(seg);
-      out += src.slice(cur, span[0]);
+      out += gapFor(seg, src.slice(cur, span[0]));
       out += resolveSegment(seg);
       cur = span[1];
     }
-    out += src.slice(cur, flowSegmentSpan(segs[segs.length - 1])[1]);
+    out += foldIndent(src.slice(cur, flowSegmentSpan(segs[segs.length - 1])[1]));
     return out;
   }
   function pickWeighted(live) {
@@ -1195,7 +1204,7 @@ function generateRandomText(src, maps, breakSymbols, paragraphSymbols, rng) {
     if (node.kind === "text") return src.slice(node.start, node.end);
     return resolveGroup(node);
   }
-  return resolveSpan(segments).replace(/\s+/g, " ").trim();
+  return resolveSpan(segments).trim();
 }
 function flowNonEmptySegments(segments) {
   return segments.filter((s) => s.length > 0);
@@ -1263,8 +1272,14 @@ function flowBranchLayout(items) {
   };
 }
 const FLOW_FORK_W = 18;
-function flowNodeLayout(node) {
+function flowNodeLayout(node, foldedOpens) {
   if (node.kind === "text") return makeFlowBox(node.label, "text", flowTextWidth(node.label), node);
+  // A group folded in the editor (or folded from this chart) collapses to a
+  // single "{…}" box here too — the fold state is shared both ways.
+  if (foldedOpens && foldedOpens.has(node.openIndex)) {
+    const label = node.open + "…" + node.close;
+    return makeFlowBox(label, "folded", flowTextWidth(label) + 14, node);
+  }
   const segs = flowNonEmptySegments(node.segments);
   // Bracket characters themselves are never drawn: the pair only shapes the
   // layout. An empty pair contributes no node at all.
@@ -1272,14 +1287,14 @@ function flowNodeLayout(node) {
   const branched = segs.length > 1;
   if (!branched) {
     // No delimiter inside: the contents are just a plain sequence.
-    return flowSeqLayout(segs[0].map(flowNodeLayout));
+    return flowSeqLayout(segs[0].map((n) => flowNodeLayout(n, foldedOpens)));
   }
   // Branched: branch lines leave a virtual fork point, run through each
   // parallel segment, and merge at a virtual merge point — no bracket node
   // is rendered at either end. Only when the group uses Wildcard weight
   // prefixes does each fork arrow carry its option's percent label.
   const inner = flowBranchLayout(segs.map((s) => {
-    const item = flowSeqLayout(s.map(flowNodeLayout));
+    const item = flowSeqLayout(s.map((n) => flowNodeLayout(n, foldedOpens)));
     if (node.hasWeights && typeof s.percent === "number") item.edgeLabel = formatFlowPercent(s.percent);
     item.segRef = { group: node, segment: s };
     return item;
@@ -1328,7 +1343,7 @@ function flowRowsLayout(rows) {
     },
   };
 }
-function layoutFlow(segments) {
+function layoutFlow(segments, foldedOpens) {
   const segs = flowNonEmptySegments(segments);
   const boxes = [];
   const edges = [];
@@ -1344,7 +1359,7 @@ function layoutFlow(segments) {
   const rows = [];
   let rowItems = [];
   for (const s of segs) {
-    rowItems.push(flowSeqLayout(s.map(flowNodeLayout)));
+    rowItems.push(flowSeqLayout(s.map((n) => flowNodeLayout(n, foldedOpens))));
     if (s.wrapAfter) { rows.push(rowItems); rowItems = []; }
   }
   if (rowItems.length > 0) rows.push(rowItems);
@@ -1354,8 +1369,8 @@ function layoutFlow(segments) {
   top.place(0, 0, boxes, edges);
   return { width: top.w, height: top.h, boxes, edges };
 }
-function buildFlowchart(text, maps, breakSymbols, paragraphSymbols) {
-  return layoutFlow(parseFlow(text, maps, flowDelimiterSet(breakSymbols, maps, paragraphSymbols), flowParaSet(paragraphSymbols, maps)));
+function buildFlowchart(text, maps, breakSymbols, paragraphSymbols, foldedOpens) {
+  return layoutFlow(parseFlow(text, maps, flowDelimiterSet(breakSymbols, maps, paragraphSymbols), flowParaSet(paragraphSymbols, maps)), foldedOpens || new Set());
 }
 
 // ===== App (standalone PWA port of the Space app) =====
@@ -1816,7 +1831,7 @@ function applyFlowTransform() {
 }
 
 function renderFlowchart() {
-  const chart = buildFlowchart(text, currentMaps(), settings.breakSymbols, settings.paragraphSymbols);
+  const chart = buildFlowchart(text, currentMaps(), settings.breakSymbols, settings.paragraphSymbols, foldedPairs);
   const pad = 24;
   flowState.chart = chart;
   flowState.pad = pad;
@@ -1832,19 +1847,20 @@ function renderFlowchart() {
       s += '<text class="flow-edge-label" data-edge-idx="' + edgeIdx + '" x="' + ((e.x1 + e.x2) / 2 + pad) + '" y="' + ((e.y1 + e.y2) / 2 + pad - 6) + '" text-anchor="middle">' + escapeHtml(e.label) + "</text>";
     }
   });
-  for (const b of chart.boxes) {
-    if (b.kind === "empty") continue;
+  chart.boxes.forEach((b, boxIdx) => {
+    if (b.kind === "empty") return;
     let label = b.label;
     const maxChars = Math.max(2, Math.floor((b.w - 12) / 14));
     if (label.length > maxChars) label = label.slice(0, maxChars - 1) + "…";
     const editable = b.kind === "text" && b.segStart != null;
-    s += '<g class="flow-node' + (editable ? " flow-node-editable" : "") + '"' +
+    const foldedBox = b.kind === "folded";
+    s += '<g class="flow-node' + (editable ? " flow-node-editable" : "") + (foldedBox ? " flow-node-folded" : "") + '" data-box-idx="' + boxIdx + '"' +
       (editable ? ' data-seg-start="' + b.segStart + '" data-seg-end="' + b.segEnd + '" data-seg-label="' + escapeHtml(b.label).replace(/"/g, "&quot;") + '"' : "") +
       '><rect class="flow-box" x="' + (b.x + pad) + '" y="' + (b.y + pad) + '" width="' + b.w + '" height="' + b.h + '" rx="9"></rect>' +
-      "<title>" + escapeHtml(editable ? b.label + "（クリックで編集）" : b.label) + "</title>" +
+      "<title>" + escapeHtml(foldedBox ? b.label + "（長押しで展開）" : editable ? b.label + "（長押しでメニュー）" : b.label) + "</title>" +
       '<text class="flow-node-text" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + (b.annotation ? FLOW_NODE_H / 2 : b.h / 2)) + '" text-anchor="middle" dominant-baseline="central">' + escapeHtml(label) + "</text>" +
       (b.annotation ? '<text class="flow-annotation" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + FLOW_NODE_H + 11) + '" text-anchor="middle">' + escapeHtml(b.annotation) + "</text>" : "") + "</g>";
-  }
+  });
   svg.innerHTML = s;
   // Fit the whole chart in the viewport when it is smaller than the screen.
   const vp = $("flowViewport");
@@ -1966,11 +1982,9 @@ function startFlowNodeEdit(box) {
 }
 
 function flowNodeBoxAt(target) {
-  const g = target && target.closest ? target.closest(".flow-node-editable") : null;
+  const g = target && target.closest ? target.closest("[data-box-idx]") : null;
   if (!g || !flowState.chart) return null;
-  const start = Number(g.getAttribute("data-seg-start"));
-  const end = Number(g.getAttribute("data-seg-end"));
-  return flowState.chart.boxes.find((b) => b.segStart === start && b.segEnd === end) || null;
+  return flowState.chart.boxes[Number(g.getAttribute("data-box-idx"))] || null;
 }
 
 function openFlowchart() {
@@ -2095,6 +2109,10 @@ function openNodeFlowMenu(box, clientX, clientY) {
   if (!node || !node.menuCtx) return;
   const group = node.menuCtx.group;
   showFlowMenu(clientX, clientY, "ノード: " + (box.label || "（空）"), (addItem) => {
+    addItem("文字列を編集", { onClick: () => {
+      closeFlowMenu();
+      startFlowNodeEdit(box);
+    }});
     addItem("選択肢を追加", { onClick: () => {
       applyFlowAction(addFlowChoiceText(text, node, wrapPairForFlow()), "選択肢（空ノード）を追加しました");
     }});
@@ -2108,14 +2126,32 @@ function openNodeFlowMenu(box, clientX, clientY) {
       onClick: () => {
         if (!group) return;
         closeFlowMenu();
+        // Fold in place: the chart stays open and shows the group as one
+        // "{…}" box; the same fold state applies in the text editor.
         foldedPairs = new Set([...foldedPairs, group.openIndex]);
-        closeFlowchart();
         render();
-        flashNotice("選択肢を折りたたみました（エディタと連動）");
+        renderFlowchart();
+        flashNotice("選択肢を折りたたみました");
       },
     });
     addItem("ノードを削除", { danger: true, onClick: () => {
       applyFlowAction(deleteFlowNodeText(text, node), "ノードを削除しました");
+    }});
+  });
+}
+
+function openFoldedFlowMenu(box, clientX, clientY) {
+  const group = box.node;
+  if (!group || group.kind !== "group") return;
+  showFlowMenu(clientX, clientY, "折りたたみ中: " + box.label, (addItem) => {
+    addItem("選択肢を展開する", { onClick: () => {
+      closeFlowMenu();
+      const next = new Set(foldedPairs);
+      next.delete(group.openIndex);
+      foldedPairs = next;
+      render();
+      renderFlowchart();
+      flashNotice("選択肢を展開しました");
     }});
   });
 }
@@ -2164,6 +2200,7 @@ function flowMenuTargetAt(target, clientX, clientY) {
     if (box) { openAnnotationFlowMenu(box, clientX, clientY); return true; }
   }
   const box = flowNodeBoxAt(target);
+  if (box && box.kind === "folded") { openFoldedFlowMenu(box, clientX, clientY); return true; }
   if (box) { openNodeFlowMenu(box, clientX, clientY); return true; }
   const edgeEl = target.closest ? target.closest("[data-edge-idx]") : null;
   if (edgeEl && flowState.chart) {
@@ -2249,15 +2286,10 @@ function wireFlowchart() {
       flowState.downAt = null;
       return;
     }
-    // A short, nearly stationary press on a node is a click: open its editor.
-    // (A drag/pinch moves further and just pans/zooms as before.)
-    const d = flowState.downAt;
+    // A tap on a node does nothing on its own: direct editing from the node
+    // is disabled so it cannot fight with the long-press menu. Editing is
+    // started from the menu's "文字列を編集" item instead.
     flowState.downAt = null;
-    if (d && d.box && Date.now() - d.t < 600 &&
-        Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8 &&
-        flowNodeBoxAt(e.target) === d.box) {
-      startFlowNodeEdit(d.box);
-    }
   };
   vp.addEventListener("pointerup", endPointer);
   vp.addEventListener("pointercancel", endPointer);
