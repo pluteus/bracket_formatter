@@ -115,6 +115,49 @@ button:disabled { opacity: 0.4; cursor: default; }
   font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
 }
 .flow-hint { padding: 6px 12px; font-size: 12px; color: var(--dim); background: var(--surface); border-top: 1px solid var(--border); }
+.flow-edge-weighted { cursor: pointer; }
+.flow-menu {
+  position: fixed; z-index: 40; min-width: 200px; max-width: 86vw;
+  border-radius: 12px; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); box-shadow: 0 12px 28px rgba(0,0,0,0.35); padding: 6px;
+}
+.flow-menu h4 { margin: 4px 8px 6px; font-size: 12px; color: var(--dim); font-weight: 700; }
+.flow-menu button {
+  display: block; width: 100%; text-align: left; border: none; background: transparent;
+  color: var(--text); padding: 9px 10px; border-radius: 8px; font-size: 14px; min-height: 0;
+}
+.flow-menu button:hover, .flow-menu button:active { background: rgba(15,118,110,0.12); }
+.flow-menu button.danger { color: #dc2626; }
+.flow-menu button:disabled { opacity: 0.45; }
+.flow-menu .fm-form { padding: 4px 8px 8px; }
+.flow-menu .fm-form label { display: block; font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+.flow-menu .fm-row { display: flex; gap: 6px; }
+.flow-menu input[type="text"], .flow-menu input[type="number"] {
+  flex: 1; min-width: 0; border-radius: 8px; border: 1px solid var(--border);
+  background: transparent; color: var(--text); padding: 8px; font-size: 14px;
+}
+.flow-menu .fm-ok {
+  width: auto; background: #0f766e; color: #fff; font-weight: 700; text-align: center; padding: 8px 14px;
+}
+.flow-menu .fm-err { margin: 6px 0 0; font-size: 12px; color: #dc2626; }
+.flow-selbar {
+  position: absolute; z-index: 6; display: none;
+}
+.flow-selbar button {
+  border-radius: 999px; border: 1px solid var(--border); background: #0f766e; color: #fff;
+  padding: 6px 12px; font-size: 12px; font-weight: 700; box-shadow: 0 4px 10px rgba(0,0,0,0.3); min-height: 0;
+}
+.random-strip {
+  margin-top: 8px; display: none; align-items: flex-start; gap: 8px;
+  border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface);
+  padding: 8px 12px;
+}
+.random-strip.show { display: flex; }
+.random-strip .rs-label { font-size: 11px; font-weight: 700; color: var(--accent); white-space: nowrap; padding-top: 3px; }
+#randomResultText {
+  flex: 1; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; user-select: text;
+}
+.random-strip .btn-mini { flex: none; }
 .filename { margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim); }
 .editor-wrap { display: flex; flex: 1; flex-direction: column; padding: 12px 16px 0; }
 .editor-box {
@@ -294,11 +337,20 @@ button:disabled { opacity: 0.4; cursor: default; }
     <button type="button" id="btnFlow" class="btn-icon" title="フローチャート表示" aria-label="フローチャート表示">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"></rect><path d="M7 11v4a2 2 0 0 0 2 2h6"></path><rect width="8" height="8" x="13" y="13" rx="2"></rect></svg>
     </button>
+    <button type="button" id="btnRandom" class="btn-icon" title="ランダム生成（Wildcard文法で1回抽選）" aria-label="ランダム生成">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="4"></rect><circle cx="8.2" cy="8.2" r="0.6" fill="currentColor"></circle><circle cx="15.8" cy="8.2" r="0.6" fill="currentColor"></circle><circle cx="12" cy="12" r="0.6" fill="currentColor"></circle><circle cx="8.2" cy="15.8" r="0.6" fill="currentColor"></circle><circle cx="15.8" cy="15.8" r="0.6" fill="currentColor"></circle></svg>
+    </button>
     <button type="button" id="btnClear" class="btn-icon danger" title="消去" aria-label="消去">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
     </button>
     <button type="button" id="btnExpandAll" class="btn-pill hidden">すべて展開</button>
     <span class="filename" id="fileNameLabel">text.txt</span>
+  </div>
+  <div class="random-strip" id="randomStrip" aria-live="polite">
+    <span class="rs-label">生成結果</span>
+    <span id="randomResultText"></span>
+    <button type="button" class="btn-mini" id="btnRandomCopy">コピー</button>
+    <button type="button" class="btn-mini" id="btnRandomClose" aria-label="生成結果を閉じる">✕</button>
   </div>
 </div>
 
@@ -342,7 +394,7 @@ button:disabled { opacity: 0.4; cursor: default; }
       <svg id="flowSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="テキストから生成したフローチャート"></svg>
     </div>
   </div>
-  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。設定の「区切り文字」（初期設定は読点・ピリオド・セミコロン）で区切られた次のノードは、次の行へ折り返して表示します。ノードをクリックすると文字列をその場で編集でき、テキストエディタにも反映されます。Wildcard文法の重み指定（5:: など）がある括弧では各分岐の矢印に選択確率を表示し、マルチセレクト指定（$$）がある場合は直前のノードに注釈を表示します。</p>
+  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。ノード・矢印・注釈を長押しするとサブメニューが開きます（ノードの削除／選択肢の追加／複数選択／折りたたみ、矢印の重み付け、注釈の個数・セパレータ変更）。ノード編集中に文字列を選択すると「選択肢を追加（括弧で分割）」も使えます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。設定の「区切り文字」（初期設定は読点・ピリオド・セミコロン）で区切られた次のノードは、次の行へ折り返して表示します。ノードをクリックすると文字列をその場で編集でき、テキストエディタにも反映されます。Wildcard文法の重み指定（5:: など）がある括弧では各分岐の矢印に選択確率を表示し、マルチセレクト指定（$$）がある場合は直前のノードに注釈を表示します。</p>
 </div>
 
 <div id="settingsOverlay">
@@ -736,25 +788,33 @@ function parseFlow(text, maps, delimSet, paraSet) {
   };
   function parseSeq(closeChar) {
     const segments = [[]];
+    segments[0].anchor = state.i;
+    segments[0].delimBefore = null;
+    segments[0].delimPos = null;
+    const delims = [];
     let buf = "";
     let bufStart = 0;
     while (state.i < text.length) {
       const ch = text.charAt(state.i);
       if (closeChar !== null && ch === closeChar) {
         buf = flushInto(segments, buf, bufStart);
+        if (closeChar !== null) addSyntheticEmptyNodes(segments);
         state.i++;
-        return { segments, closed: true };
+        return { segments, closed: true, delims };
       }
       if (has(maps.openToClose, ch)) {
         buf = flushInto(segments, buf, bufStart);
         const open = ch;
         const close = maps.openToClose[ch];
+        const openIndex = state.i;
         state.i++;
         const innerStart = state.i;
         const inner = parseSeq(close);
         const group = {
           kind: "group", open, close, segments: inner.segments,
           innerStart, innerEnd: inner.closed ? state.i - 1 : text.length,
+          openIndex, closed: inner.closed,
+          delim: inner.delims.length > 0 ? inner.delims[0] : null,
         };
         processFlowGroup(group, text);
         segments[segments.length - 1].push(group);
@@ -766,7 +826,12 @@ function parseFlow(text, maps, delimSet, paraSet) {
       if (delimSet.has(ch) || (closeChar !== null && ch === "|")) {
         buf = flushInto(segments, buf, bufStart);
         if (paraSet.has(ch)) segments[segments.length - 1].wrapAfter = true;
-        segments.push([]);
+        const next = [];
+        next.anchor = state.i + 1;
+        next.delimBefore = ch;
+        next.delimPos = state.i;
+        segments.push(next);
+        delims.push(ch);
         state.i++;
         continue;
       }
@@ -777,11 +842,39 @@ function parseFlow(text, maps, delimSet, paraSet) {
       state.i++;
     }
     buf = flushInto(segments, buf, bufStart);
-    return { segments, closed: false };
+    if (closeChar !== null) addSyntheticEmptyNodes(segments);
+    return { segments, closed: false, delims };
   }
   const topSegments = parseSeq(null).segments;
   annotateFlowMultiSelects(topSegments);
+  annotateFlowContexts(topSegments, null);
   return topSegments;
+}
+// Inside a bracket group, a segment left empty by a delimiter (e.g. the
+// trailing segment created by "選択肢を追加", or "{a||b}") is shown as an
+// empty, editable node so the new choice is visible and can be filled in.
+// A group with a single empty segment ("{}") stays node-less, and the top
+// level never gains synthetic nodes.
+function addSyntheticEmptyNodes(segments) {
+  if (segments.length <= 1) return;
+  for (const seg of segments) {
+    if (seg.length === 0) {
+      seg.push({ kind: "text", label: "", start: seg.anchor, end: seg.anchor, synthetic: true });
+    }
+  }
+}
+// Record, for every text node, its parent group and its position within the
+// parent segment list — the long-press menus act on this context.
+function annotateFlowContexts(segments, parentGroup) {
+  segments.forEach((seg, segIndex) => {
+    seg.forEach((node, nodeIndex) => {
+      if (node.kind === "text") {
+        node.menuCtx = { group: parentGroup, segments, segIndex, nodeIndex };
+      } else {
+        annotateFlowContexts(node.segments, node);
+      }
+    });
+  });
 }
 // ===== Wildcard-processor grammar (flowchart only) =====
 // Weighted choice: an option may carry a "number::" prefix ({5::red|4::green
@@ -827,13 +920,23 @@ function parseFlowMultiSpec(src, group) {
     sep = rest.slice(0, dd);
     pos += dd + 2;
   }
-  return { min, max, exact, sep, optionsStart: pos };
+  // Source ranges the long-press annotation menus rewrite: the count spec
+  // text itself (excluding the trailing "$$"), and the point just after the
+  // spec's "$$" where a separator declaration ("<sep>$$") lives.
+  const specEndPos = group.innerStart + m[0].length;
+  const specText = m[0].slice(0, -2).trim();
+  const specEnd = specEndPos - 2;
+  return {
+    min, max, exact, sep, optionsStart: pos,
+    specText, specStart: specEnd - specText.length, specEnd, specEndPos,
+  };
 }
 function processFlowGroup(group, src) {
   const multi = parseFlowMultiSpec(src, group);
   if (multi) {
     group.multi = multi;
     stripFlowPrefix(group, src, multi.optionsStart);
+    addSyntheticEmptyNodes(group.segments);
   }
   let anyWeight = false;
   for (const seg of group.segments) {
@@ -845,7 +948,9 @@ function processFlowGroup(group, src) {
     seg.weight = parseFloat(wm[1]);
     seg.hasWeight = true;
     anyWeight = true;
+    seg.prefixStart = node.start;
     node.start += wm[0].length;
+    seg.prefixEnd = node.start;
     relabelFlowTextNode(node, src);
     if (node.label === "") seg.splice(seg.indexOf(node), 1);
   }
@@ -926,6 +1031,7 @@ function annotateFlowMultiSelects(segments, initialLast) {
         if (target) {
           const note = flowMultiAnnotationText(node.multi);
           target.annotation = target.annotation ? target.annotation + " " + note : note;
+          (target.annotationSources = target.annotationSources || []).push(node);
         }
       }
       annotateFlowMultiSelects(node.segments, null);
@@ -943,6 +1049,153 @@ function annotateFlowMultiSelects(segments, initialLast) {
 function replaceFlowSegment(fullText, start, end, newSegment) {
   if (start < 0 || end < start || end > fullText.length) return fullText;
   return fullText.slice(0, start) + newSegment + fullText.slice(end);
+}
+// ===== Long-press menu operations + random generation (pure) =====
+// Every operation is a source-text rewrite built from the parse tree's
+// recorded ranges, so brackets, delimiters, weights and specs that are not
+// being changed survive byte-for-byte.
+function flowNodeSpan(node) {
+  if (node.kind === "text") return [node.start, node.end];
+  return [node.openIndex, node.closed ? node.innerEnd + 1 : node.innerEnd];
+}
+function flowSegmentSpan(seg) {
+  if (seg.length === 0) return [seg.anchor, seg.anchor];
+  return [flowNodeSpan(seg[0])[0], flowNodeSpan(seg[seg.length - 1])[1]];
+}
+// Delete a node: when it is a whole segment of a sequence/branch list, the
+// segment and one neighbouring delimiter go with it, so the previous and
+// next nodes connect directly. Otherwise only the node's own text goes.
+function deleteFlowNodeText(src, node) {
+  const ctx = node.menuCtx;
+  if (!ctx) return src;
+  const segs = ctx.segments;
+  const seg = segs[ctx.segIndex];
+  if (seg.length === 1 && segs.length > 1) {
+    if (ctx.segIndex > 0) {
+      return replaceFlowSegment(src, seg.delimPos, flowSegmentSpan(seg)[1], "");
+    }
+    return replaceFlowSegment(src, flowSegmentSpan(seg)[0], segs[1].delimPos + 1, "");
+  }
+  return replaceFlowSegment(src, node.start, node.end, "");
+}
+// Add a choice: append the group's current delimiter inside its bracket,
+// which leaves a new empty segment that renders as an empty node. A node
+// outside any bracket is first wrapped in a bracket pair with a new empty
+// choice beside it.
+function addFlowChoiceText(src, node, wrapPair) {
+  const ctx = node.menuCtx;
+  const group = ctx && ctx.group;
+  if (group) {
+    const at = group.closed ? group.innerEnd : src.length;
+    return replaceFlowSegment(src, at, at, group.delim || "|");
+  }
+  return replaceFlowSegment(src, node.start, node.end,
+    wrapPair.open + src.slice(node.start, node.end) + "|" + wrapPair.close);
+}
+// Make a group multi-selectable (adds a "1$$" spec; the count can then be
+// changed from the annotation menu). When the group already is multi, this
+// removes the spec again. A node outside any bracket is wrapped first.
+function toggleFlowMultiText(src, node, wrapPair) {
+  const ctx = node.menuCtx;
+  const group = ctx && ctx.group;
+  if (group) {
+    if (group.multi) return replaceFlowSegment(src, group.innerStart, group.multi.optionsStart, "");
+    return replaceFlowSegment(src, group.innerStart, group.innerStart, "1$$");
+  }
+  return replaceFlowSegment(src, node.start, node.end,
+    wrapPair.open + "1$$" + src.slice(node.start, node.end) + "|" + wrapPair.close);
+}
+// Set one branch option's weight: replace its existing "n::" prefix, or
+// insert one before the option's first text node.
+function setFlowWeightText(src, segRef, weight) {
+  const seg = segRef.segment;
+  const node = seg.length > 0 ? seg[0] : null;
+  if (!node || node.kind !== "text" || node.synthetic) return null;
+  if (seg.hasWeight && seg.prefixStart != null) {
+    return replaceFlowSegment(src, seg.prefixStart, seg.prefixEnd, weight + "::");
+  }
+  return replaceFlowSegment(src, node.start, node.start, weight + "::");
+}
+// Replace a multi-select group's count spec ("2", "2-3", "-3", ...).
+function setFlowMultiCountText(src, group, spec) {
+  if (!group.multi) return src;
+  return replaceFlowSegment(src, group.multi.specStart, group.multi.specEnd, spec);
+}
+// Replace a multi-select group's custom separator. An empty value removes
+// the declaration, returning to the default space separator.
+function setFlowMultiSepText(src, group, value) {
+  const multi = group.multi;
+  if (!multi) return src;
+  if (multi.sep === null) {
+    if (value === "") return src;
+    return replaceFlowSegment(src, multi.specEndPos, multi.specEndPos, value + "$$");
+  }
+  if (value === "") return replaceFlowSegment(src, multi.specEndPos, multi.optionsStart, "");
+  return replaceFlowSegment(src, multi.specEndPos, multi.optionsStart, value + "$$");
+}
+// Resolve the Wildcard grammar once with random choices: a choice group
+// picks one option (by weight), a multi-select group picks its count of
+// options (joined by its separator, in source order), and everything else —
+// including the source text between nodes — is kept as written.
+function generateRandomText(src, maps, breakSymbols, paragraphSymbols, rng) {
+  rng = rng || Math.random;
+  const segments = parseFlow(src, maps, flowDelimiterSet(breakSymbols, maps, paragraphSymbols), flowParaSet(paragraphSymbols, maps));
+  function resolveSegment(seg) {
+    if (seg.length === 0) return "";
+    let out = "";
+    let cur = flowSegmentSpan(seg)[0];
+    for (const n of seg) {
+      const span = flowNodeSpan(n);
+      out += src.slice(cur, span[0]);
+      out += resolveNode(n);
+      cur = span[1];
+    }
+    out += src.slice(cur, flowSegmentSpan(seg)[1]);
+    return out;
+  }
+  function resolveSpan(segs) {
+    if (segs.length === 0) return "";
+    let out = "";
+    let cur = flowSegmentSpan(segs[0])[0];
+    for (const seg of segs) {
+      const span = flowSegmentSpan(seg);
+      out += src.slice(cur, span[0]);
+      out += resolveSegment(seg);
+      cur = span[1];
+    }
+    out += src.slice(cur, flowSegmentSpan(segs[segs.length - 1])[1]);
+    return out;
+  }
+  function pickWeighted(live) {
+    const total = live.reduce((a, s) => a + (s.weight || 1), 0);
+    let r = rng() * total;
+    for (const s of live) { r -= (s.weight || 1); if (r < 0) return s; }
+    return live[live.length - 1];
+  }
+  function resolveGroup(g) {
+    const live = g.segments.filter((s) => s.length > 0);
+    if (live.length === 0) return "";
+    if (g.multi) {
+      let k = g.multi.exact !== null && g.multi.exact !== undefined
+        ? g.multi.exact
+        : g.multi.min + Math.floor(rng() * (g.multi.max - g.multi.min + 1));
+      k = Math.max(0, Math.min(k, live.length));
+      const picked = new Set();
+      let guard = 0;
+      while (picked.size < k && guard++ < 200) picked.add(Math.floor(rng() * live.length));
+      for (let i = 0; picked.size < k && i < live.length; i++) picked.add(i);
+      const chosen = [...picked].sort((a, b) => a - b).map((i) => live[i]);
+      const sep = g.multi.sep === null ? " " : g.multi.sep;
+      return chosen.map(resolveSegment).join(sep);
+    }
+    if (live.length === 1) return resolveSegment(live[0]);
+    return resolveSegment(pickWeighted(live));
+  }
+  function resolveNode(node) {
+    if (node.kind === "text") return src.slice(node.start, node.end);
+    return resolveGroup(node);
+  }
+  return resolveSpan(segments).replace(/\s+/g, " ").trim();
 }
 function flowNonEmptySegments(segments) {
   return segments.filter((s) => s.length > 0);
@@ -963,7 +1216,7 @@ function makeFlowBox(label, kind, w, seg) {
   return {
     w: bw, h: bh, inX: 0, inY: FLOW_NODE_H / 2, outX: bw, outY: FLOW_NODE_H / 2,
     place(x, y, boxes) {
-      boxes.push({ x, y, w: bw, h: bh, label, kind, annotation, segStart: seg ? seg.start : null, segEnd: seg ? seg.end : null });
+      boxes.push({ x, y, w: bw, h: bh, label, kind, annotation, segStart: seg ? seg.start : null, segEnd: seg ? seg.end : null, node: seg || null });
     },
   };
 }
@@ -1028,6 +1281,7 @@ function flowNodeLayout(node) {
   const inner = flowBranchLayout(segs.map((s) => {
     const item = flowSeqLayout(s.map(flowNodeLayout));
     if (node.hasWeights && typeof s.percent === "number") item.edgeLabel = formatFlowPercent(s.percent);
+    item.segRef = { group: node, segment: s };
     return item;
   }));
   const w = FLOW_FORK_W + inner.w + FLOW_FORK_W;
@@ -1044,7 +1298,7 @@ function flowNodeLayout(node) {
       const mergeX = x + w;
       const mergeY = y + midY;
       for (const o of inner.offsets(ix, iy)) {
-        edges.push({ x1: forkX, y1: forkY, x2: o.x + o.it.inX, y2: o.y + o.it.inY, label: o.it.edgeLabel || null });
+        edges.push({ x1: forkX, y1: forkY, x2: o.x + o.it.inX, y2: o.y + o.it.inY, label: o.it.edgeLabel || null, segRef: o.it.segRef || null });
         edges.push({ x1: o.x + o.it.outX, y1: o.y + o.it.outY, x2: mergeX, y2: mergeY });
       }
     },
@@ -1572,12 +1826,12 @@ function renderFlowchart() {
   svg.setAttribute("height", String(chart.height + pad * 2));
   svg.setAttribute("viewBox", "0 0 " + (chart.width + pad * 2) + " " + (chart.height + pad * 2));
   let s = '<defs><marker id="flowArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--dim)"></path></marker></defs>';
-  for (const e of chart.edges) {
-    s += '<line class="flow-edge" x1="' + (e.x1 + pad) + '" y1="' + (e.y1 + pad) + '" x2="' + (e.x2 + pad) + '" y2="' + (e.y2 + pad) + '" marker-end="url(#flowArrow)"></line>';
+  chart.edges.forEach((e, edgeIdx) => {
+    s += '<line class="flow-edge' + (e.segRef ? " flow-edge-weighted" : "") + '" data-edge-idx="' + edgeIdx + '" x1="' + (e.x1 + pad) + '" y1="' + (e.y1 + pad) + '" x2="' + (e.x2 + pad) + '" y2="' + (e.y2 + pad) + '" marker-end="url(#flowArrow)"></line>';
     if (e.label) {
-      s += '<text class="flow-edge-label" x="' + ((e.x1 + e.x2) / 2 + pad) + '" y="' + ((e.y1 + e.y2) / 2 + pad - 6) + '" text-anchor="middle">' + escapeHtml(e.label) + "</text>";
+      s += '<text class="flow-edge-label" data-edge-idx="' + edgeIdx + '" x="' + ((e.x1 + e.x2) / 2 + pad) + '" y="' + ((e.y1 + e.y2) / 2 + pad - 6) + '" text-anchor="middle">' + escapeHtml(e.label) + "</text>";
     }
-  }
+  });
   for (const b of chart.boxes) {
     if (b.kind === "empty") continue;
     let label = b.label;
@@ -1611,6 +1865,7 @@ function renderFlowchart() {
 // persistence all go through the same path as a normal edit.
 function finishFlowNodeEdit(ed) {
   if (ed.input.parentNode) ed.input.parentNode.removeChild(ed.input);
+  if (ed.selBar && ed.selBar.parentNode) ed.selBar.parentNode.removeChild(ed.selBar);
   if (flowState.editing === ed) flowState.editing = null;
 }
 
@@ -1661,8 +1916,51 @@ function startFlowNodeEdit(box) {
     e.stopPropagation();
   });
   input.addEventListener("blur", () => commitFlowNodeEdit());
+  // Selection split: while part of the node's text is selected in this
+  // input, a small bar offers "選択肢を追加" — the selection's end becomes
+  // the split point, and the whole node is wrapped in the same bracket pair
+  // as one level out, split into two choices at that point.
+  const selBar = document.createElement("div");
+  selBar.className = "flow-selbar";
+  selBar.style.left = (box.x + flowState.pad) + "px";
+  selBar.style.top = Math.max(0, box.y + flowState.pad - 34) + "px";
+  const selBtn = document.createElement("button");
+  selBtn.type = "button";
+  selBtn.textContent = "選択肢を追加（括弧で分割）";
+  selBtn.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); });
+  selBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const ed = flowState.editing;
+    if (!ed || ed.done) return;
+    const value = input.value;
+    let split = input.selectionEnd ?? 0;
+    if (split >= value.length) split = input.selectionStart ?? 0;
+    if (split <= 0 || split >= value.length) { flashNotice("分割できる位置を選択してください"); return; }
+    const group = box.node && box.node.menuCtx ? box.node.menuCtx.group : null;
+    const pair = group ? { open: group.open, close: group.close } : wrapPairForFlow();
+    const delim = group && group.delim ? group.delim : "|";
+    input.value = pair.open + value.slice(0, split) + delim + value.slice(split) + pair.close;
+    commitFlowNodeEdit();
+    flashNotice("ノードを選択肢に分割しました");
+  });
+  selBar.appendChild(selBtn);
+  const updateSelBar = () => {
+    const s = input.selectionStart ?? 0;
+    const en = input.selectionEnd ?? 0;
+    selBar.style.display = en > s ? "block" : "none";
+  };
+  input.addEventListener("select", updateSelBar);
+  input.addEventListener("keyup", updateSelBar);
+  input.addEventListener("pointerup", updateSelBar);
+  // A long press on the input with a selection also surfaces the bar.
+  let selTimer = null;
+  input.addEventListener("pointerdown", () => {
+    if (selTimer) clearTimeout(selTimer);
+    selTimer = setTimeout(updateSelBar, 550);
+  });
   $("flowStage").appendChild(input);
-  flowState.editing = { start: box.segStart, end: box.segEnd, label: box.label, input, done: false };
+  $("flowStage").appendChild(selBar);
+  flowState.editing = { start: box.segStart, end: box.segEnd, label: box.label, input, selBar, done: false };
   input.focus();
   input.select();
 }
@@ -1684,9 +1982,195 @@ function openFlowchart() {
 }
 
 function closeFlowchart() {
+  closeFlowMenu();
   commitFlowNodeEdit();
   $("flowOverlay").style.display = "none";
   editor.focus();
+}
+
+// ===== Flowchart long-press menus =====
+// A long press (550 ms without moving, or right-click) on a node, a branch
+// arrow or an annotation opens a small menu at the press point. Every action
+// rewrites the source text through the parse tree's ranges and goes through
+// the same history/save path as a normal edit.
+let flowMenuEl = null;
+
+function closeFlowMenu() {
+  if (flowMenuEl && flowMenuEl.parentNode) flowMenuEl.parentNode.removeChild(flowMenuEl);
+  flowMenuEl = null;
+}
+
+function wrapPairForFlow() {
+  const enabled = BRACKET_PAIRS.filter((p) => settings.enabledPairs.includes(p.id));
+  const brace = enabled.find((p) => p.open === "{");
+  if (brace) return brace;
+  return enabled[0] || { open: "{", close: "}" };
+}
+
+function applyFlowAction(next, notice) {
+  closeFlowMenu();
+  if (next == null || next === text) { if (notice) flashNotice(notice); return; }
+  historyStack = pushHistoryValue(historyStack, text);
+  redoStack = [];
+  foldedPairs = new Set();
+  text = next;
+  editor.value = next;
+  cursor = 0;
+  scheduleSave();
+  render();
+  renderFlowchart();
+  if (notice) flashNotice(notice);
+}
+
+function showFlowMenu(clientX, clientY, title, build) {
+  closeFlowMenu();
+  cancelFlowNodeEdit();
+  const menu = document.createElement("div");
+  menu.className = "flow-menu";
+  menu.setAttribute("role", "menu");
+  const h = document.createElement("h4");
+  h.textContent = title;
+  menu.appendChild(h);
+  const addItem = (label, opts) => {
+    opts = opts || {};
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = label;
+    if (opts.danger) btn.className = "danger";
+    if (opts.disabled) { btn.disabled = true; if (opts.note) btn.title = opts.note; }
+    btn.addEventListener("click", () => { if (opts.onClick) opts.onClick(); });
+    menu.appendChild(btn);
+    return btn;
+  };
+  const addForm = (label, initial, onSubmit, hint) => {
+    const wrap = document.createElement("div");
+    wrap.className = "fm-form";
+    const lab = document.createElement("label");
+    lab.textContent = label;
+    const row = document.createElement("div");
+    row.className = "fm-row";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = initial;
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "fm-ok";
+    ok.textContent = "確定";
+    const err = document.createElement("p");
+    err.className = "fm-err";
+    err.style.display = "none";
+    ok.addEventListener("click", () => {
+      const problem = onSubmit(input.value);
+      if (problem) { err.textContent = problem; err.style.display = "block"; }
+    });
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ok.click(); } e.stopPropagation(); });
+    input.addEventListener("pointerdown", (e) => e.stopPropagation());
+    row.appendChild(input);
+    row.appendChild(ok);
+    wrap.appendChild(lab);
+    wrap.appendChild(row);
+    if (hint) { const p = document.createElement("p"); p.className = "fm-err"; p.style.color = "var(--dim)"; p.textContent = hint; wrap.appendChild(p); }
+    wrap.appendChild(err);
+    menu.appendChild(wrap);
+    return input;
+  };
+  build(addItem, addForm);
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "キャンセル";
+  cancel.addEventListener("click", closeFlowMenu);
+  menu.appendChild(cancel);
+  document.body.appendChild(menu);
+  const mw = menu.offsetWidth;
+  const mh = menu.offsetHeight;
+  menu.style.left = Math.max(8, Math.min(clientX, window.innerWidth - mw - 8)) + "px";
+  menu.style.top = Math.max(8, Math.min(clientY, window.innerHeight - mh - 8)) + "px";
+  flowMenuEl = menu;
+  const firstInput = menu.querySelector("input");
+  if (firstInput) { firstInput.focus(); firstInput.select(); }
+}
+
+function openNodeFlowMenu(box, clientX, clientY) {
+  const node = box.node;
+  if (!node || !node.menuCtx) return;
+  const group = node.menuCtx.group;
+  showFlowMenu(clientX, clientY, "ノード: " + (box.label || "（空）"), (addItem) => {
+    addItem("選択肢を追加", { onClick: () => {
+      applyFlowAction(addFlowChoiceText(text, node, wrapPairForFlow()), "選択肢（空ノード）を追加しました");
+    }});
+    addItem(group && group.multi ? "複数選択を解除する" : "複数選択できるようにする", { onClick: () => {
+      applyFlowAction(toggleFlowMultiText(text, node, wrapPairForFlow()),
+        group && group.multi ? "複数選択を解除しました" : "複数選択（1$$）にしました");
+    }});
+    addItem("選択肢を折りたたむ", {
+      disabled: !group,
+      note: "括弧の中のノードでのみ使えます",
+      onClick: () => {
+        if (!group) return;
+        closeFlowMenu();
+        foldedPairs = new Set([...foldedPairs, group.openIndex]);
+        closeFlowchart();
+        render();
+        flashNotice("選択肢を折りたたみました（エディタと連動）");
+      },
+    });
+    addItem("ノードを削除", { danger: true, onClick: () => {
+      applyFlowAction(deleteFlowNodeText(text, node), "ノードを削除しました");
+    }});
+  });
+}
+
+function openAnnotationFlowMenu(box, clientX, clientY) {
+  const node = box.node;
+  const group = node && node.annotationSources && node.annotationSources[0];
+  if (!group || !group.multi) return;
+  const multi = group.multi;
+  showFlowMenu(clientX, clientY, "マルチセレクト設定", (addItem, addForm) => {
+    addForm("選択個数（例: 2、2-3、-3）", multi.specText, (value) => {
+      const v = value.trim();
+      if (!/^(\d+\s*-\s*\d+|-\s*\d+|\d+)$/.test(v)) return "個数の形式が違います（例: 2、2-3、-3）";
+      applyFlowAction(setFlowMultiCountText(text, group, v.replace(/\s+/g, "")), "選択個数を変更しました");
+      return null;
+    });
+    addForm("カスタムセパレータ（空欄でスペース）", multi.sep === null ? "" : multi.sep, (value) => {
+      applyFlowAction(setFlowMultiSepText(text, group, value), "カスタムセパレータを変更しました");
+      return null;
+    }, "そのままの文字列で接続します。両端にスペースが要る場合は含めて入力してください");
+  });
+}
+
+function openEdgeFlowMenu(edge, clientX, clientY) {
+  if (!edge.segRef) return;
+  const seg = edge.segRef.segment;
+  const first = seg.length > 0 ? seg[0] : null;
+  const usable = first && first.kind === "text" && !first.synthetic;
+  showFlowMenu(clientX, clientY, "重み付け: " + (usable ? first.label : "（空）"), (addItem, addForm) => {
+    addForm("重み（整数）", String(Math.round(seg.weight || 1)), (value) => {
+      const v = value.trim();
+      if (!/^\d+$/.test(v) || parseInt(v, 10) < 1) return "1以上の整数を入力してください";
+      const next = setFlowWeightText(text, edge.segRef, String(parseInt(v, 10)));
+      if (next == null) return "この選択肢には重みを付けられません";
+      applyFlowAction(next, "重みを変更しました");
+      return null;
+    });
+    if (!usable) addItem("空の選択肢には重みを付けられません", { disabled: true });
+  });
+}
+
+function flowMenuTargetAt(target, clientX, clientY) {
+  if (!target || !target.closest) return false;
+  if (target.classList && target.classList.contains("flow-annotation")) {
+    const box = flowNodeBoxAt(target);
+    if (box) { openAnnotationFlowMenu(box, clientX, clientY); return true; }
+  }
+  const box = flowNodeBoxAt(target);
+  if (box) { openNodeFlowMenu(box, clientX, clientY); return true; }
+  const edgeEl = target.closest ? target.closest("[data-edge-idx]") : null;
+  if (edgeEl && flowState.chart) {
+    const edge = flowState.chart.edges[Number(edgeEl.getAttribute("data-edge-idx"))];
+    if (edge && edge.segRef) { openEdgeFlowMenu(edge, clientX, clientY); return true; }
+  }
+  return false;
 }
 
 function flowZoomBy(factor, cx, cy) {
@@ -1705,16 +2189,41 @@ function wireFlowchart() {
   const vp = $("flowViewport");
   vp.addEventListener("pointerdown", (e) => {
     if (e.target && e.target.classList && e.target.classList.contains("flow-node-edit-input")) return;
+    if (flowMenuEl && !(e.target && e.target.closest && e.target.closest(".flow-menu"))) closeFlowMenu();
     vp.setPointerCapture(e.pointerId);
     flowState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     flowState.downAt = { x: e.clientX, y: e.clientY, t: Date.now(), box: flowNodeBoxAt(e.target) };
+    // Long press (550 ms, barely moving) opens the context menu for the
+    // node / branch arrow / annotation under the finger.
+    if (flowState.longTimer) clearTimeout(flowState.longTimer);
+    flowState.longFired = false;
+    if (flowState.pointers.size === 1) {
+      const target = e.target;
+      const lx = e.clientX;
+      const ly = e.clientY;
+      flowState.longTimer = setTimeout(() => {
+        flowState.longFired = true;
+        flowMenuTargetAt(target, lx, ly);
+      }, 550);
+    }
     if (flowState.pointers.size === 2) {
+      if (flowState.longTimer) clearTimeout(flowState.longTimer);
       const [a, b] = [...flowState.pointers.values()];
       flowState.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
     }
   });
+  vp.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    if (flowState.longTimer) clearTimeout(flowState.longTimer);
+    flowMenuTargetAt(e.target, e.clientX, e.clientY);
+  });
   vp.addEventListener("pointermove", (e) => {
     if (!flowState.pointers.has(e.pointerId)) return;
+    const d0 = flowState.downAt;
+    if (d0 && Math.hypot(e.clientX - d0.x, e.clientY - d0.y) > 10 && flowState.longTimer) {
+      clearTimeout(flowState.longTimer);
+      flowState.longTimer = null;
+    }
     const prev = flowState.pointers.get(e.pointerId);
     flowState.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (flowState.pointers.size === 1) {
@@ -1733,6 +2242,13 @@ function wireFlowchart() {
   const endPointer = (e) => {
     flowState.pointers.delete(e.pointerId);
     flowState.pinchDist = 0;
+    if (flowState.longTimer) { clearTimeout(flowState.longTimer); flowState.longTimer = null; }
+    if (flowState.longFired) {
+      // The long-press menu already opened; this release is not a click.
+      flowState.longFired = false;
+      flowState.downAt = null;
+      return;
+    }
     // A short, nearly stationary press on a node is a click: open its editor.
     // (A drag/pinch moves further and just pans/zooms as before.)
     const d = flowState.downAt;
@@ -1911,6 +2427,25 @@ $("btnUndo").addEventListener("click", handleUndo);
 $("btnRedo").addEventListener("click", handleRedo);
 $("btnPaste").addEventListener("click", () => { void handlePaste(); });
 $("btnFlow").addEventListener("click", openFlowchart);
+$("btnRandom").addEventListener("click", () => {
+  if (text === "") { flashNotice("テキストが空です"); return; }
+  const result = generateRandomText(text, currentMaps(), settings.breakSymbols, settings.paragraphSymbols, Math.random);
+  $("randomResultText").textContent = result;
+  $("randomStrip").classList.add("show");
+});
+$("btnRandomCopy").addEventListener("click", async () => {
+  const result = $("randomResultText").textContent || "";
+  if (!result) return;
+  try {
+    await navigator.clipboard.writeText(result);
+    flashNotice("生成結果をコピーしました");
+  } catch {
+    flashNotice("コピーできませんでした");
+  }
+});
+$("btnRandomClose").addEventListener("click", () => {
+  $("randomStrip").classList.remove("show");
+});
 $("btnClear").addEventListener("click", handleClear);
 $("btnSave").addEventListener("click", handleSaveFile);
 $("btnCopy").addEventListener("click", () => { void handleCopy(); });
