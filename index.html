@@ -73,6 +73,7 @@ button:disabled { opacity: 0.4; cursor: default; }
   display: inline-flex; align-items: center; justify-content: center; padding: 0;
 }
 .btn-icon.danger { color: #dc2626; }
+.btn-icon.btn-glyph { font-size: 15px; font-weight: 700; font-family: ui-monospace, Menlo, Consolas, monospace; }
 .btn-icon svg { width: 22px; height: 22px; }
 /* Flowchart overlay */
 #flowOverlay {
@@ -106,7 +107,6 @@ button:disabled { opacity: 0.4; cursor: default; }
   font-size: 14px; text-align: center; color: var(--text);
   background: var(--surface); border: 2px solid var(--accent); border-radius: 9px;
   padding: 0 6px; outline: none;
-  -webkit-touch-callout: none;
 }
 .flow-edge { stroke: var(--dim); stroke-width: 1.8; fill: none; }
 .flow-edge-label {
@@ -148,7 +148,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 .flow-menu .fm-err { margin: 6px 0 0; font-size: 12px; color: #dc2626; }
 .flow-selbar {
-  position: absolute; z-index: 6; display: none;
+  position: absolute; z-index: 6; display: flex; gap: 6px; flex-wrap: wrap;
 }
 .flow-selbar button {
   border-radius: 999px; border: 1px solid var(--border); background: #0f766e; color: #fff;
@@ -184,7 +184,6 @@ button:disabled { opacity: 0.4; cursor: default; }
   position: absolute; inset: 0; width: 100%; height: 100%; resize: none;
   background: transparent; outline: none; border: none;
   color: transparent; caret-color: #2dd4bf; scrollbar-width: none;
-  -webkit-touch-callout: none;
 }
 #editor::-webkit-scrollbar { display: none; }
 #editor::selection { background: rgba(45, 212, 191, 0.3); }
@@ -343,6 +342,8 @@ button:disabled { opacity: 0.4; cursor: default; }
     <button type="button" id="btnRedo" class="btn-icon" title="リドゥ（やり直す）" aria-label="リドゥ（やり直す）">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"></path><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"></path></svg>
     </button>
+    <button type="button" id="btnInsPair" class="btn-icon btn-glyph" title="括弧を挿入" aria-label="括弧を挿入">{}</button>
+    <button type="button" id="btnInsDelim" class="btn-icon btn-glyph" title="区切り文字を挿入" aria-label="区切り文字を挿入">|</button>
     <button type="button" id="btnFlow" class="btn-icon" title="フローチャート表示" aria-label="フローチャート表示">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="8" x="3" y="3" rx="2"></rect><path d="M7 11v4a2 2 0 0 0 2 2h6"></path><rect width="8" height="8" x="13" y="13" rx="2"></rect></svg>
     </button>
@@ -1687,6 +1688,7 @@ function render() {
   $("btnUndo").disabled = historyStack.length === 0;
   $("btnRedo").disabled = redoStack.length === 0;
   $("btnFlow").disabled = text === "";
+  refreshInsertButtonLabels();
   $("fileNameLabel").textContent = fileName;
 
   // Active pair panel
@@ -2045,8 +2047,6 @@ function renderFlowchart() {
 // survive byte-for-byte; the editor text, undo history and localStorage
 // persistence all go through the same path as a normal edit.
 function finishFlowNodeEdit(ed) {
-  closeEditorMenu();
-  flowEditPress = null;
   if (ed.input.parentNode) ed.input.parentNode.removeChild(ed.input);
   if (ed.selBar && ed.selBar.parentNode) ed.selBar.parentNode.removeChild(ed.selBar);
   if (flowState.editing === ed) flowState.editing = null;
@@ -2127,67 +2127,59 @@ function startFlowNodeEdit(box) {
     flashNotice("ノードを選択肢に分割しました");
   });
   selBar.appendChild(selBtn);
+  // Insert buttons (same as the text editor's toolbar buttons): insert
+  // the inferred bracket pair / delimiter into the input — wrapping the
+  // selection, or on both sides of it for the delimiter — without
+  // committing the edit.
+  const insPairBtn = document.createElement("button");
+  insPairBtn.type = "button";
+  const insDelimBtn = document.createElement("button");
+  insDelimBtn.type = "button";
+  for (const b of [insPairBtn, insDelimBtn]) {
+    b.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); });
+    selBar.appendChild(b);
+  }
+  const applyInputInsert = (wrap) => {
+    const v = input.value;
+    const s = input.selectionStart ?? 0;
+    const en = input.selectionEnd ?? s;
+    const sel = v.slice(s, en);
+    const r = wrap(ed_startOf(input, box), s, sel);
+    input.value = v.slice(0, s) + r.insert + v.slice(en);
+    input.focus();
+    try { input.setSelectionRange(r.at, r.at); } catch (_) {}
+    updateSelBar();
+  };
+  function ed_startOf(inp, bx) { return (bx.segStart ?? 0) + (inp.selectionStart ?? 0); }
+  insPairBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    applyInputInsert((sourcePos, s, sel) => {
+      const p = inferEditorPair(sourcePos);
+      return { insert: p.open + sel + p.close, at: s + p.open.length + sel.length + p.close.length };
+    });
+  });
+  insDelimBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    applyInputInsert((sourcePos, s, sel) => {
+      const d = inferEditorDelimiter(sourcePos);
+      return sel !== ""
+        ? { insert: d + sel + d, at: s + d.length + sel.length + d.length }
+        : { insert: d, at: s + d.length };
+    });
+  });
   const updateSelBar = () => {
     const s = input.selectionStart ?? 0;
     const en = input.selectionEnd ?? 0;
-    selBar.style.display = en > s ? "block" : "none";
+    selBtn.style.display = en > s ? "" : "none";
+    const p = inferEditorPair((box.segStart ?? 0) + s);
+    const d = inferEditorDelimiter((box.segStart ?? 0) + s);
+    insPairBtn.textContent = p.open + p.close + (en > s ? " 選択範囲を括弧で囲む" : " 括弧を挿入");
+    insDelimBtn.textContent = d + " 区切り文字を挿入";
   };
+  updateSelBar();
   input.addEventListener("select", updateSelBar);
   input.addEventListener("keyup", updateSelBar);
   input.addEventListener("pointerup", updateSelBar);
-  // Long press (or right-click) on the edit input opens the same floating
-  // insert menu as the text editor; the press snapshot drives the
-  // long-press word-selection guard, so double-tap selection still works.
-  let feTimer = null;
-  let feDownPos = null;
-  input.addEventListener("dblclick", () => {
-    flowDblGraceUntil = Date.now() + 800;
-    if (flowEditPress) flowEditPress.doubleTap = true;
-  });
-  input.addEventListener("pointerdown", (e) => {
-    feDownPos = { x: e.clientX, y: e.clientY };
-    const feDoubleTap = !!flowLastTap
-      && Date.now() - flowLastTap.t < 500
-      && Math.hypot(e.clientX - flowLastTap.x, e.clientY - flowLastTap.y) < 48;
-    flowEditPress = {
-      x: e.clientX, y: e.clientY, t: Date.now(), moved: false, doubleTap: feDoubleTap,
-      start: input.selectionStart ?? 0, end: input.selectionEnd ?? 0,
-    };
-    flowEditPressSnapshot = { start: flowEditPress.start, end: flowEditPress.end, t: flowEditPress.t };
-    if (flowEditPress.start === flowEditPress.end && !feDoubleTap) {
-      try {
-        const measured = flowInputOffsetAtPoint(input, e.clientX);
-        flowEditPress.start = measured;
-        flowEditPress.end = measured;
-        flowEditPressSnapshot = { start: measured, end: measured, t: Date.now() };
-      } catch (_) {}
-    }
-    startPressPoll(input, () => flowEditPress);
-    if (feTimer) clearTimeout(feTimer);
-    feTimer = null;
-    if (!feDoubleTap) {
-      const lx = e.clientX;
-      const ly = e.clientY;
-      feTimer = setTimeout(() => openFlowEditInsertMenu(lx, ly), 650);
-    }
-  });
-  input.addEventListener("pointermove", (e) => {
-    if (flowEditPress && Math.hypot(e.clientX - flowEditPress.x, e.clientY - flowEditPress.y) > 10) {
-      flowEditPress.moved = true;
-      if (feTimer) { clearTimeout(feTimer); feTimer = null; }
-    }
-  });
-  input.addEventListener("pointerup", () => {
-    if (feTimer) { clearTimeout(feTimer); feTimer = null; }
-    if (feDownPos) flowLastTap = { t: Date.now(), x: feDownPos.x, y: feDownPos.y };
-    flowEditPress = null;
-  });
-  input.addEventListener("pointercancel", () => { flowEditPress = null; });
-  input.addEventListener("contextmenu", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    openFlowEditInsertMenu(e.clientX, e.clientY);
-  });
   $("flowStage").appendChild(input);
   $("flowStage").appendChild(selBar);
   flowState.editing = { start: box.segStart, end: box.segEnd, label: box.label, input, selBar, done: false };
@@ -2252,7 +2244,6 @@ function applyFlowAction(next, notice) {
 
 function showFlowMenu(clientX, clientY, title, build) {
   closeFlowMenu();
-  closeEditorMenu();
   cancelFlowNodeEdit();
   const menu = document.createElement("div");
   menu.className = "flow-menu";
@@ -2672,202 +2663,13 @@ function renderSettings() {
   if (document.activeElement !== paraInput) paraInput.value = settings.paragraphSymbols;
 }
 
-// ===== Text editor long-press insert menu =====
-// A long press (or right-click) in the text editor opens an insert menu:
-// "括弧を挿入" wraps the selection in a chosen bracket pair (or inserts an
-// empty pair at the caret), and "区切り文字を挿入" inserts one of the
-// configured delimiter characters at the caret / over the selection.
-let editorMenuEl = null;
-let suppressEditorClick = false;
-// Long-press selection guard: while a press is held (not dragged), any
-// selection change that appears after ~400ms is treated as the native
-// long-press word selection and collapsed back to the selection captured
-// at pointerdown. Quick taps and double taps finish before the threshold
-// (and double-tap selection lands after pointerup), so they keep working;
-// mouse drags mark the press as moved and are left alone.
-let editorPress = null;
-let editorPressSnapshot = null;
-let flowEditPress = null;
-let flowEditPressSnapshot = null;
-// Double-tap protection for the guard: a press that follows a recent tap
-// nearby is a double tap — the guard must not collapse its word
-// selection, and the long-press menu timer must not fire for it (the
-// menu's selection reset would erase the word selection). A native
-// dblclick also opens a grace window, and any selection appearing within
-// ~280ms of a press cannot be long-press fallout, so it is legitimate.
-let editorLastTap = null;
-let flowLastTap = null;
-let editorDblGraceUntil = 0;
-let flowDblGraceUntil = 0;
-
-function guardLongPressSelection(el, press) {
-  if (!el || !press || press.moved || press.doubleTap) return;
-  if (document.activeElement !== el) return;
-  if (Date.now() - press.t < 280) return;
-  const s = el.selectionStart;
-  const e = el.selectionEnd;
-  if (s !== press.start || e !== press.end) {
-    try { el.setSelectionRange(press.start, press.end); } catch (_) {}
-  }
-}
-// Poll while a press is held: the native long-press may move the caret
-// (e.g. snap it to the start of a word) at any moment and without a
-// further selectionchange, so restore the captured position repeatedly,
-// not only when a selectionchange happens to fire.
-function startPressPoll(el, getPress) {
-  const iv = setInterval(() => {
-    const p = getPress();
-    if (!p) { clearInterval(iv); return; }
-    guardLongPressSelection(el, p);
-  }, 120);
-  return iv;
-}
-// Measure a text position's on-screen rect inside the editor textarea
-// with a hidden mirror element using the same font and wrapping.
-let caretMirror = null;
-function editorPosRect(pos) {
-  const cs = getComputedStyle(editor);
-  if (!caretMirror) {
-    caretMirror = document.createElement("div");
-    caretMirror.style.position = "absolute";
-    caretMirror.style.visibility = "hidden";
-    caretMirror.style.pointerEvents = "none";
-    caretMirror.style.left = "-9999px";
-    caretMirror.style.top = "0";
-    document.body.appendChild(caretMirror);
-  }
-  const props = ["fontFamily", "fontSize", "lineHeight", "letterSpacing", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"];
-  for (const p of props) caretMirror.style[p] = cs[p];
-  caretMirror.style.width = editor.clientWidth + "px";
-  caretMirror.style.boxSizing = "border-box";
-  caretMirror.style.whiteSpace = "pre-wrap";
-  caretMirror.style.overflowWrap = "break-word";
-  caretMirror.textContent = text.slice(0, pos);
-  const marker = document.createElement("span");
-  marker.textContent = "\u200b";
-  caretMirror.appendChild(marker);
-  const er = editor.getBoundingClientRect();
-  const lh = parseFloat(cs.lineHeight) || 24;
-  const x = er.left + marker.offsetLeft - editor.scrollLeft;
-  const y = er.top + marker.offsetTop - editor.scrollTop;
-  return { left: x, right: x + 2, top: y, bottom: y + lh };
-}
-// Measure the text offset at a screen point inside the editor, using
-// character rects in the mirror (same layout as the textarea). This does
-// not depend on the live selection at all, so the native long-press word
-// selection cannot contaminate the insertion position.
-function editorOffsetAtPoint(clientX, clientY) {
-  if (text === "") return 0;
-  editorPosRect(0); // ensures the mirror exists with editor styles
-  caretMirror.textContent = text;
-  const node = caretMirror.firstChild;
-  const len = text.length;
-  const mirrorRect = caretMirror.getBoundingClientRect();
-  const er = editor.getBoundingClientRect();
-  const targetY = clientY - er.top + editor.scrollTop;
-  const targetX = clientX - er.left + editor.scrollLeft;
-  const range = document.createRange();
-  const charRect = (i) => {
-    range.setStart(node, i);
-    range.setEnd(node, Math.min(i + 1, len));
-    return range.getBoundingClientRect();
-  };
-  const charTop = (i) => charRect(i).top - mirrorRect.top;
-  const charLeft = (i) => charRect(i).left - mirrorRect.left;
-  if (targetY < charTop(0)) return 0;
-  // First character of the line below the target line (or len).
-  let lo = 0;
-  let hi = len - 1;
-  let lineEnd = len;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (charTop(mid) > targetY + 1) { lineEnd = mid; hi = mid - 1; } else lo = mid + 1;
-  }
-  if (lineEnd === 0) return 0;
-  const lineTop = charTop(lineEnd - 1);
-  lo = 0; hi = lineEnd - 1;
-  let lineStart = 0;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (charTop(mid) >= lineTop - 1) { lineStart = mid; hi = mid - 1; } else lo = mid + 1;
-  }
-  let best = lineStart;
-  let bestD = Infinity;
-  const lineEndX = charRect(lineEnd - 1).right - mirrorRect.left;
-  for (let off = lineStart; off <= lineEnd; off++) {
-    const x = off < lineEnd ? charLeft(off) : lineEndX;
-    const d = Math.abs(x - targetX);
-    if (d < bestD) { bestD = d; best = off; }
-  }
-  return best;
-}
-function editorBandRect(selStart, selEnd) {
-  const a = editorPosRect(selStart);
-  if (selEnd === selStart) return a;
-  const b = editorPosRect(selEnd);
-  const er = editor.getBoundingClientRect();
-  return { left: er.left + 8, right: er.right - 8, top: Math.min(a.top, b.top), bottom: Math.max(a.bottom, b.bottom) };
-}
-// Place a floating menu so it does not cover the given band (caret /
-// selection) when avoidable: below the band first, then above, then
-// shifted sideways; always clamped to the viewport.
-function placeFloatingMenu(menu, anchorX, anchorY, band) {
-  const mw = menu.offsetWidth;
-  const mh = menu.offsetHeight;
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const clampX = (v) => Math.max(8, Math.min(v, vw - mw - 8));
-  const clampY = (v) => Math.max(8, Math.min(v, vh - mh - 8));
-  let left = clampX(anchorX);
-  let top = null;
-  if (band) {
-    if (band.bottom + 10 + mh <= vh - 8) top = band.bottom + 10;
-    else if (band.top - 10 - mh >= 8) top = band.top - 10 - mh;
-    else if (band.right + 10 + mw <= vw - 8) { left = band.right + 10; top = clampY(anchorY); }
-    else if (band.left - 10 - mw >= 8) { left = band.left - 10 - mw; top = clampY(anchorY); }
-  }
-  if (top === null) top = clampY(anchorY);
-  menu.style.left = left + "px";
-  menu.style.top = top + "px";
-}
-// Let the user drag a floating menu out of the way by swiping its body
-// (buttons, inputs and forms inside stay interactive).
-function makeMenuDraggable(menu) {
-  menu.style.touchAction = "none";
-  let drag = null;
-  menu.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("button") || e.target.closest("input") || e.target.closest("form") || e.target.closest("select") || e.target.closest("textarea")) return;
-    drag = { id: e.pointerId, dx: e.clientX - menu.offsetLeft, dy: e.clientY - menu.offsetTop };
-    try { menu.setPointerCapture(e.pointerId); } catch (_) {}
-    e.preventDefault();
-  });
-  menu.addEventListener("pointermove", (e) => {
-    if (!drag || e.pointerId !== drag.id) return;
-    menu.style.left = Math.max(0, Math.min(e.clientX - drag.dx, window.innerWidth - menu.offsetWidth)) + "px";
-    menu.style.top = Math.max(0, Math.min(e.clientY - drag.dy, window.innerHeight - menu.offsetHeight)) + "px";
-  });
-  const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
-  menu.addEventListener("pointerup", end);
-  menu.addEventListener("pointercancel", end);
-}
-document.addEventListener("selectionchange", () => {
-  if (Date.now() > editorDblGraceUntil) guardLongPressSelection(editor, editorPress);
-  if (flowState.editing && !flowState.editing.done && Date.now() > flowDblGraceUntil) {
-    guardLongPressSelection(flowState.editing.input, flowEditPress);
-  }
-});
-editor.addEventListener("dblclick", () => {
-  editorDblGraceUntil = Date.now() + 800;
-  if (editorPress) editorPress.doubleTap = true;
-});
-
-function closeEditorMenu() {
-  if (editorMenuEl && editorMenuEl.parentNode) editorMenuEl.parentNode.removeChild(editorMenuEl);
-  editorMenuEl = null;
-}
-
+// ===== Insert buttons (toolbar / node edit) =====
+// The text editor's long-press insert menu was abolished: it kept
+// fighting the native selection UI (long-press / double-tap / handles).
+// Inserts now happen from buttons — the toolbar's bracket / delimiter
+// buttons for the text editor, and matching buttons in the flowchart
+// node edit bar. What gets inserted is inferred from the caret context.
 function applyEditorInsert(next, selStart, selEnd, notice) {
-  closeEditorMenu();
   if (next === text) return;
   const prevTop = editor.scrollTop;
   const prevLeft = editor.scrollLeft;
@@ -2894,9 +2696,6 @@ function applyEditorInsert(next, selStart, selEnd, notice) {
   if (notice) flashNotice(notice);
 }
 
-// Infer the bracket pair to insert from the caret context: the innermost
-// pair enclosing the position, else the nearest pair before it, else the
-// first enabled pair.
 function inferEditorPair(pos) {
   const maps = currentMaps();
   const analysis = analyzeBrackets(text, maps);
@@ -2918,9 +2717,6 @@ function inferEditorPair(pos) {
   return BRACKET_PAIRS.find((p) => settings.enabledPairs.includes(p.id)) || BRACKET_PAIRS[2];
 }
 
-// Infer the delimiter to insert: inside a bracket group, the delimiter
-// used within that group wins; otherwise the nearest delimiter character
-// used before the position, else the nearest one after it, else "|".
 function inferEditorDelimiter(pos) {
   const masked = maskCommentLines(text);
   const candidates = new Set();
@@ -2953,185 +2749,18 @@ function inferEditorDelimiter(pos) {
   return "|";
 }
 
-// A small floating popover near the pressed position with just the two
-// inferred inserts — no long list covering the editor.
-// A ✘ close button pinned to a floating menu's top-right corner. The
-// insert menus no longer close on outside taps (so the caret / selection
-// can be adjusted while they are open); this button is the way to close.
-function addMenuCloseButton(menu, onClose, keepFocusEl) {
-  menu.style.paddingTop = "30px";
-  const x = document.createElement("button");
-  x.type = "button";
-  x.textContent = "✘";
-  x.title = "閉じる";
-  x.setAttribute("aria-label", "閉じる");
-  x.style.cssText = "position:absolute;top:6px;right:6px;width:auto;padding:2px 10px;";
-  if (keepFocusEl) {
-    x.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); });
-  }
-  x.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onClose();
-    if (keepFocusEl) keepFocusEl.focus();
-  });
-  menu.appendChild(x);
-}
-
-function openEditorInsertMenu(clientX, clientY) {
-  const snap = editorPressSnapshot && Date.now() - editorPressSnapshot.t < 3000 ? editorPressSnapshot : null;
-  const selStart = snap ? snap.start : (editor.selectionStart ?? text.length);
-  const selEnd = snap ? snap.end : (editor.selectionEnd ?? selStart);
-  try { editor.setSelectionRange(selStart, selEnd); } catch (_) {}
-  const selected = text.slice(selStart, selEnd);
-  closeEditorMenu();
-  closeFlowMenu();
-  const pair = inferEditorPair(selStart);
-  const delim = inferEditorDelimiter(selStart);
-  const menu = document.createElement("div");
-  menu.className = "flow-menu";
-  menu.setAttribute("role", "menu");
-  menu.style.width = "240px";
-  const addItem = (label, onClick) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.textContent = label;
-    btn.addEventListener("click", onClick);
-    menu.appendChild(btn);
-  };
-  // The menu stays open across editor taps, so the target is read from
-  // the live selection (and re-inferred) at click time, not captured here.
-  addItem(pair.open + " " + pair.close + "（" + pair.name + "・" + pair.width + "）" + (selected !== "" ? "で囲む" : "を挿入"), () => {
-    const s = editor.selectionStart ?? 0;
-    const e = editor.selectionEnd ?? s;
-    const sel = text.slice(s, e);
-    const p = inferEditorPair(s);
-    const next = text.slice(0, s) + p.open + sel + p.close + text.slice(e);
-    const at = s + p.open.length + sel.length + p.close.length;
-    applyEditorInsert(next, at, at, sel !== "" ? "括弧で囲みました" : "括弧を挿入しました");
-  });
-  addItem("「" + delim + "」を挿入", () => {
-    const s = editor.selectionStart ?? 0;
-    const e = editor.selectionEnd ?? s;
-    const sel = text.slice(s, e);
-    const d = inferEditorDelimiter(s);
-    if (sel !== "") {
-      // With a range selected the text is kept: the delimiter goes on
-      // both sides of the range instead of replacing it.
-      const next = text.slice(0, s) + d + sel + d + text.slice(e);
-      const at = s + d.length + sel.length + d.length;
-      applyEditorInsert(next, at, at, "区切り文字を挿入しました");
-    } else {
-      const next = text.slice(0, s) + d + text.slice(e);
-      applyEditorInsert(next, s + d.length, s + d.length, "区切り文字を挿入しました");
-    }
-  });
-  addMenuCloseButton(menu, closeEditorMenu, null);
-  document.body.appendChild(menu);
-  let band = null;
-  try { band = editorBandRect(selStart, selEnd); } catch (_) {}
-  placeFloatingMenu(menu, clientX, clientY, band);
-  makeMenuDraggable(menu);
-  editorMenuEl = menu;
-  suppressEditorClick = true;
-}
-
-// Measure the character offset at a screen point inside the node edit
-// input (single line, short text — a linear scan over a mirror styled
-// like the input is fine).
-function flowInputOffsetAtPoint(input, clientX) {
-  const value = input.value;
-  if (value === "") return 0;
-  const cs = getComputedStyle(input);
-  const mirror = document.createElement("div");
-  mirror.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;left:-9999px;top:0;white-space:pre;box-sizing:border-box;";
-  for (const p of ["fontFamily", "fontSize", "fontWeight", "letterSpacing", "paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth", "textAlign"]) {
-    mirror.style[p] = cs[p];
-  }
-  mirror.style.width = input.offsetWidth + "px";
-  document.body.appendChild(mirror);
-  const ir = input.getBoundingClientRect();
-  const targetX = clientX - ir.left + (input.scrollLeft || 0);
-  let best = 0;
-  let bestD = Infinity;
-  for (let off = 0; off <= value.length; off++) {
-    mirror.textContent = value.slice(0, off);
-    const marker = document.createElement("span");
-    marker.textContent = "\u200b";
-    mirror.appendChild(marker);
-    const d = Math.abs(marker.offsetLeft - targetX);
-    if (d < bestD) { bestD = d; best = off; }
-  }
-  document.body.removeChild(mirror);
-  return best;
-}
-
-// The same floating insert menu for the flowchart node edit input. The
-// pair / delimiter are inferred from the node's position in the source
-// text; inserts apply to the input's value (committed as usual on blur /
-// Enter). Menu buttons must not blur the input, or the edit would commit
-// before the insert runs — hence pointerdown preventDefault.
-function openFlowEditInsertMenu(clientX, clientY) {
-  const ed = flowState.editing;
-  if (!ed || ed.done) return;
-  const input = ed.input;
-  const snap = flowEditPressSnapshot && Date.now() - flowEditPressSnapshot.t < 3000 ? flowEditPressSnapshot : null;
-  const selStart = snap ? snap.start : (input.selectionStart ?? 0);
-  const selEnd = snap ? snap.end : (input.selectionEnd ?? selStart);
-  try { input.setSelectionRange(selStart, selEnd); } catch (_) {}
-  const value = input.value;
-  const selected = value.slice(selStart, selEnd);
-  const sourcePos = ed.start + selStart;
-  const pair = inferEditorPair(sourcePos);
-  const delim = inferEditorDelimiter(sourcePos);
-  closeEditorMenu();
-  const menu = document.createElement("div");
-  menu.className = "flow-menu";
-  menu.setAttribute("role", "menu");
-  menu.style.width = "240px";
-  const addItem = (label, apply) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.textContent = label;
-    btn.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); });
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const cur = flowState.editing;
-      if (!cur || cur.done) { closeEditorMenu(); return; }
-      // Live selection at click time (the menu stays open while it is
-      // adjusted); pair / delimiter are re-inferred for that position.
-      const v = input.value;
-      const s = Math.min(input.selectionStart ?? 0, v.length);
-      const en = Math.min(input.selectionEnd ?? s, v.length);
-      const sel = v.slice(s, en);
-      const r = apply(v, s, en, sel);
-      input.value = r.value;
-      closeEditorMenu();
-      input.focus();
-      try { input.setSelectionRange(r.at, r.at); } catch (_) {}
-      input.dispatchEvent(new Event("select"));
-    });
-    menu.appendChild(btn);
-  };
-  addItem(pair.open + " " + pair.close + "（" + pair.name + "・" + pair.width + "）" + (selected !== "" ? "で囲む" : "を挿入"), (v, s, en, sel) => {
-    const p = inferEditorPair(ed.start + s);
-    const nv = v.slice(0, s) + p.open + sel + p.close + v.slice(en);
-    return { value: nv, at: s + p.open.length + sel.length + p.close.length };
-  });
-  addItem("「" + delim + "」を挿入", (v, s, en, sel) => {
-    const d = inferEditorDelimiter(ed.start + s);
-    if (sel !== "") {
-      const nv = v.slice(0, s) + d + sel + d + v.slice(en);
-      return { value: nv, at: s + d.length + sel.length + d.length };
-    }
-    const nv = v.slice(0, s) + d + v.slice(en);
-    return { value: nv, at: s + d.length };
-  });
-  addMenuCloseButton(menu, closeEditorMenu, input);
-  document.body.appendChild(menu);
-  const ir = input.getBoundingClientRect();
-  placeFloatingMenu(menu, clientX, clientY, { left: ir.left, right: ir.right, top: ir.top, bottom: ir.bottom });
-  makeMenuDraggable(menu);
-  editorMenuEl = menu;
+function refreshInsertButtonLabels() {
+  const bp = document.getElementById("btnInsPair");
+  const bd = document.getElementById("btnInsDelim");
+  if (!bp || !bd) return;
+  const p = inferEditorPair(cursor);
+  const d = inferEditorDelimiter(cursor);
+  bp.textContent = p.open + p.close;
+  bp.title = "括弧を挿入（" + p.name + "・" + p.width + "）";
+  bp.setAttribute("aria-label", bp.title);
+  bd.textContent = d;
+  bd.title = "区切り文字を挿入（" + d + "）";
+  bd.setAttribute("aria-label", bd.title);
 }
 
 // ===== Wire up =====
@@ -3144,66 +2773,11 @@ editor.addEventListener("input", () => {
   render();
 });
 editor.addEventListener("click", () => {
-  if (suppressEditorClick) { suppressEditorClick = false; return; }
-  if (editorMenuEl) return; // adjusting the caret while the menu is open must not fold
   const idx = bracketIndexAtCursor(text, editor.selectionStart ?? cursor, currentMaps());
   if (idx != null) toggleFoldAt(idx);
 });
-editor.addEventListener("contextmenu", (e) => {
-  e.preventDefault();
-  openEditorInsertMenu(e.clientX, e.clientY);
-});
-let editorLongTimer = null;
-let editorDownPos = null;
-editor.addEventListener("pointerdown", (e) => {
-  editorDownPos = { x: e.clientX, y: e.clientY };
-  const isDoubleTap = !!editorLastTap
-    && Date.now() - editorLastTap.t < 500
-    && Math.hypot(e.clientX - editorLastTap.x, e.clientY - editorLastTap.y) < 48;
-  editorPress = {
-    x: e.clientX, y: e.clientY, t: Date.now(), moved: false, doubleTap: isDoubleTap,
-    start: editor.selectionStart ?? 0, end: editor.selectionEnd ?? 0,
-  };
-  editorPressSnapshot = { start: editorPress.start, end: editorPress.end, t: editorPress.t };
-  // With a collapsed caret, measure the pressed point directly: that —
-  // not whatever the native long-press later does to the selection — is
-  // the position the guard restores and the menu inserts at. A range
-  // already selected at pointerdown is treated as intentional and kept.
-  if (editorPress.start === editorPress.end && !isDoubleTap) {
-    try {
-      const measured = editorOffsetAtPoint(e.clientX, e.clientY);
-      editorPress.start = measured;
-      editorPress.end = measured;
-      editorPressSnapshot = { start: measured, end: measured, t: Date.now() };
-    } catch (_) {}
-  }
-  startPressPoll(editor, () => editorPress);
-  if (editorLongTimer) clearTimeout(editorLongTimer);
-  editorLongTimer = null;
-  if (!isDoubleTap) {
-    const lx = e.clientX;
-    const ly = e.clientY;
-    editorLongTimer = setTimeout(() => { openEditorInsertMenu(lx, ly); }, 650);
-  }
-});
-editor.addEventListener("pointermove", (e) => {
-  if (editorDownPos && Math.hypot(e.clientX - editorDownPos.x, e.clientY - editorDownPos.y) > 10) {
-    if (editorPress) editorPress.moved = true;
-    if (editorLongTimer) {
-      clearTimeout(editorLongTimer);
-      editorLongTimer = null;
-    }
-  }
-});
-editor.addEventListener("pointerup", () => {
-  if (editorLongTimer) { clearTimeout(editorLongTimer); editorLongTimer = null; }
-  if (editorDownPos) editorLastTap = { t: Date.now(), x: editorDownPos.x, y: editorDownPos.y };
-  editorPress = null;
-});
-editor.addEventListener("pointercancel", () => { editorPress = null; });
-// Note: the insert menu intentionally does NOT close on outside taps —
-// it stays open while the caret / selection is adjusted, and closes via
-// its ✘ button (or when another menu opens).
+// No long-press / contextmenu handling on the editor: selection is left
+// entirely to the native UI (long-press, double-tap, handles).
 backdropPre.addEventListener("click", (e) => {
   const ph = e.target.closest("[data-fold-open]");
   if (ph) { toggleFoldAt(Number(ph.getAttribute("data-fold-open"))); return; }
@@ -3227,6 +2801,29 @@ $("btnFlatten").addEventListener("click", handleFlatten);
 $("btnUndo").addEventListener("click", handleUndo);
 $("btnRedo").addEventListener("click", handleRedo);
 $("btnPaste").addEventListener("click", () => { void handlePaste(); });
+$("btnInsPair").addEventListener("click", () => {
+  const s = editor.selectionStart ?? text.length;
+  const e = editor.selectionEnd ?? s;
+  const sel = text.slice(s, e);
+  const p = inferEditorPair(s);
+  const next = text.slice(0, s) + p.open + sel + p.close + text.slice(e);
+  const at = s + p.open.length + sel.length + p.close.length;
+  applyEditorInsert(next, sel !== "" ? at : s + p.open.length, sel !== "" ? at : s + p.open.length, sel !== "" ? "括弧で囲みました" : "括弧を挿入しました");
+});
+$("btnInsDelim").addEventListener("click", () => {
+  const s = editor.selectionStart ?? text.length;
+  const e = editor.selectionEnd ?? s;
+  const sel = text.slice(s, e);
+  const d = inferEditorDelimiter(s);
+  if (sel !== "") {
+    const next = text.slice(0, s) + d + sel + d + text.slice(e);
+    const at = s + d.length + sel.length + d.length;
+    applyEditorInsert(next, at, at, "区切り文字を挿入しました");
+  } else {
+    const next = text.slice(0, s) + d + text.slice(e);
+    applyEditorInsert(next, s + d.length, s + d.length, "区切り文字を挿入しました");
+  }
+});
 $("btnFlow").addEventListener("click", openFlowchart);
 $("btnRandom").addEventListener("click", () => {
   if (text === "") { flashNotice("テキストが空です"); return; }
