@@ -2139,13 +2139,22 @@ function startFlowNodeEdit(box) {
   // insert menu as the text editor; the press snapshot drives the
   // long-press word-selection guard, so double-tap selection still works.
   let feTimer = null;
+  let feDownPos = null;
+  input.addEventListener("dblclick", () => {
+    flowDblGraceUntil = Date.now() + 800;
+    if (flowEditPress) flowEditPress.doubleTap = true;
+  });
   input.addEventListener("pointerdown", (e) => {
+    feDownPos = { x: e.clientX, y: e.clientY };
+    const feDoubleTap = !!flowLastTap
+      && Date.now() - flowLastTap.t < 500
+      && Math.hypot(e.clientX - flowLastTap.x, e.clientY - flowLastTap.y) < 48;
     flowEditPress = {
-      x: e.clientX, y: e.clientY, t: Date.now(), moved: false,
+      x: e.clientX, y: e.clientY, t: Date.now(), moved: false, doubleTap: feDoubleTap,
       start: input.selectionStart ?? 0, end: input.selectionEnd ?? 0,
     };
     flowEditPressSnapshot = { start: flowEditPress.start, end: flowEditPress.end, t: flowEditPress.t };
-    if (flowEditPress.start === flowEditPress.end) {
+    if (flowEditPress.start === flowEditPress.end && !feDoubleTap) {
       try {
         const measured = flowInputOffsetAtPoint(input, e.clientX);
         flowEditPress.start = measured;
@@ -2155,9 +2164,12 @@ function startFlowNodeEdit(box) {
     }
     startPressPoll(input, () => flowEditPress);
     if (feTimer) clearTimeout(feTimer);
-    const lx = e.clientX;
-    const ly = e.clientY;
-    feTimer = setTimeout(() => openFlowEditInsertMenu(lx, ly), 650);
+    feTimer = null;
+    if (!feDoubleTap) {
+      const lx = e.clientX;
+      const ly = e.clientY;
+      feTimer = setTimeout(() => openFlowEditInsertMenu(lx, ly), 650);
+    }
   });
   input.addEventListener("pointermove", (e) => {
     if (flowEditPress && Math.hypot(e.clientX - flowEditPress.x, e.clientY - flowEditPress.y) > 10) {
@@ -2167,6 +2179,7 @@ function startFlowNodeEdit(box) {
   });
   input.addEventListener("pointerup", () => {
     if (feTimer) { clearTimeout(feTimer); feTimer = null; }
+    if (feDownPos) flowLastTap = { t: Date.now(), x: feDownPos.x, y: feDownPos.y };
     flowEditPress = null;
   });
   input.addEventListener("pointercancel", () => { flowEditPress = null; });
@@ -2676,11 +2689,21 @@ let editorPress = null;
 let editorPressSnapshot = null;
 let flowEditPress = null;
 let flowEditPressSnapshot = null;
+// Double-tap protection for the guard: a press that follows a recent tap
+// nearby is a double tap — the guard must not collapse its word
+// selection, and the long-press menu timer must not fire for it (the
+// menu's selection reset would erase the word selection). A native
+// dblclick also opens a grace window, and any selection appearing within
+// ~280ms of a press cannot be long-press fallout, so it is legitimate.
+let editorLastTap = null;
+let flowLastTap = null;
+let editorDblGraceUntil = 0;
+let flowDblGraceUntil = 0;
 
 function guardLongPressSelection(el, press) {
-  if (!el || !press || press.moved) return;
+  if (!el || !press || press.moved || press.doubleTap) return;
   if (document.activeElement !== el) return;
-  if (Date.now() - press.t < 250) return;
+  if (Date.now() - press.t < 280) return;
   const s = el.selectionStart;
   const e = el.selectionEnd;
   if (s !== press.start || e !== press.end) {
@@ -2828,10 +2851,14 @@ function makeMenuDraggable(menu) {
   menu.addEventListener("pointercancel", end);
 }
 document.addEventListener("selectionchange", () => {
-  guardLongPressSelection(editor, editorPress);
-  if (flowState.editing && !flowState.editing.done) {
+  if (Date.now() > editorDblGraceUntil) guardLongPressSelection(editor, editorPress);
+  if (flowState.editing && !flowState.editing.done && Date.now() > flowDblGraceUntil) {
     guardLongPressSelection(flowState.editing.input, flowEditPress);
   }
+});
+editor.addEventListener("dblclick", () => {
+  editorDblGraceUntil = Date.now() + 800;
+  if (editorPress) editorPress.doubleTap = true;
 });
 
 function closeEditorMenu() {
@@ -3130,8 +3157,11 @@ let editorLongTimer = null;
 let editorDownPos = null;
 editor.addEventListener("pointerdown", (e) => {
   editorDownPos = { x: e.clientX, y: e.clientY };
+  const isDoubleTap = !!editorLastTap
+    && Date.now() - editorLastTap.t < 500
+    && Math.hypot(e.clientX - editorLastTap.x, e.clientY - editorLastTap.y) < 48;
   editorPress = {
-    x: e.clientX, y: e.clientY, t: Date.now(), moved: false,
+    x: e.clientX, y: e.clientY, t: Date.now(), moved: false, doubleTap: isDoubleTap,
     start: editor.selectionStart ?? 0, end: editor.selectionEnd ?? 0,
   };
   editorPressSnapshot = { start: editorPress.start, end: editorPress.end, t: editorPress.t };
@@ -3139,7 +3169,7 @@ editor.addEventListener("pointerdown", (e) => {
   // not whatever the native long-press later does to the selection — is
   // the position the guard restores and the menu inserts at. A range
   // already selected at pointerdown is treated as intentional and kept.
-  if (editorPress.start === editorPress.end) {
+  if (editorPress.start === editorPress.end && !isDoubleTap) {
     try {
       const measured = editorOffsetAtPoint(e.clientX, e.clientY);
       editorPress.start = measured;
@@ -3149,9 +3179,12 @@ editor.addEventListener("pointerdown", (e) => {
   }
   startPressPoll(editor, () => editorPress);
   if (editorLongTimer) clearTimeout(editorLongTimer);
-  const lx = e.clientX;
-  const ly = e.clientY;
-  editorLongTimer = setTimeout(() => { openEditorInsertMenu(lx, ly); }, 650);
+  editorLongTimer = null;
+  if (!isDoubleTap) {
+    const lx = e.clientX;
+    const ly = e.clientY;
+    editorLongTimer = setTimeout(() => { openEditorInsertMenu(lx, ly); }, 650);
+  }
 });
 editor.addEventListener("pointermove", (e) => {
   if (editorDownPos && Math.hypot(e.clientX - editorDownPos.x, e.clientY - editorDownPos.y) > 10) {
@@ -3164,6 +3197,7 @@ editor.addEventListener("pointermove", (e) => {
 });
 editor.addEventListener("pointerup", () => {
   if (editorLongTimer) { clearTimeout(editorLongTimer); editorLongTimer = null; }
+  if (editorDownPos) editorLastTap = { t: Date.now(), x: editorDownPos.x, y: editorDownPos.y };
   editorPress = null;
 });
 editor.addEventListener("pointercancel", () => { editorPress = null; });
