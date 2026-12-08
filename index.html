@@ -106,6 +106,14 @@ button:disabled { opacity: 0.4; cursor: default; }
   padding: 0 6px; outline: none;
 }
 .flow-edge { stroke: var(--dim); stroke-width: 1.8; fill: none; }
+.flow-edge-label {
+  fill: var(--accent); font-size: 12px; font-weight: 700;
+  font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+}
+.flow-annotation {
+  fill: var(--dim); font-size: 10px;
+  font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+}
 .flow-hint { padding: 6px 12px; font-size: 12px; color: var(--dim); background: var(--surface); border-top: 1px solid var(--border); }
 .filename { margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim); }
 .editor-wrap { display: flex; flex: 1; flex-direction: column; padding: 12px 16px 0; }
@@ -334,7 +342,7 @@ button:disabled { opacity: 0.4; cursor: default; }
       <svg id="flowSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="テキストから生成したフローチャート"></svg>
     </div>
   </div>
-  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。ノードをクリックすると文字列をその場で編集でき、テキストエディタにも反映されます。</p>
+  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。ノードをクリックすると文字列をその場で編集でき、テキストエディタにも反映されます。Wildcard文法の重み指定（5:: など）がある括弧では各分岐の矢印に選択確率を表示し、マルチセレクト指定（$$）がある場合は直前のノードに注釈を表示します。</p>
 </div>
 
 <div id="settingsOverlay">
@@ -706,11 +714,20 @@ function parseFlow(text, maps, delimSet) {
         const open = ch;
         const close = maps.openToClose[ch];
         state.i++;
+        const innerStart = state.i;
         const inner = parseSeq(close);
-        segments[segments.length - 1].push({ kind: "group", open, close, segments: inner.segments });
+        const group = {
+          kind: "group", open, close, segments: inner.segments,
+          innerStart, innerEnd: inner.closed ? state.i - 1 : text.length,
+        };
+        processFlowGroup(group, text);
+        segments[segments.length - 1].push(group);
         continue;
       }
-      if (delimSet.has(ch)) {
+      // Inside a bracket group, "|" always separates options (the Wildcard
+      // choice separator), even when it is not one of the configured
+      // newline symbols. Outside brackets only the configured symbols split.
+      if (delimSet.has(ch) || (closeChar !== null && ch === "|")) {
         buf = flushInto(segments, buf, bufStart);
         segments.push([]);
         state.i++;
@@ -725,7 +742,157 @@ function parseFlow(text, maps, delimSet) {
     buf = flushInto(segments, buf, bufStart);
     return { segments, closed: false };
   }
-  return parseSeq(null).segments;
+  const topSegments = parseSeq(null).segments;
+  annotateFlowMultiSelects(topSegments);
+  return topSegments;
+}
+// ===== Wildcard-processor grammar (flowchart only) =====
+// Weighted choice: an option may carry a "number::" prefix ({5::red|4::green
+// |black}); a missing prefix counts as weight 1 and the probabilities are
+// normalized over the group's total weight. Multi-select: a group may start
+// with {n1-n2$$...}, {-n$$...} (1..n) or {n$$...}, optionally followed by a
+// custom separator declaration "$$<sep>$$" (default separator is a space).
+// Both prefixes are metadata: they never become nodes, and a weighted
+// option's edit range starts after its prefix so editing keeps the prefix.
+function relabelFlowTextNode(node, src) {
+  node.label = src.slice(node.start, node.end).replace(/\s+/g, " ").trim();
+}
+// Remove every text node (or node head) that lies before pos — used to strip
+// a multi-select spec (and its separator declaration) from a group's nodes.
+function stripFlowPrefix(group, src, pos) {
+  for (const seg of group.segments) {
+    for (let k = seg.length - 1; k >= 0; k--) {
+      const n = seg[k];
+      if (n.kind !== "text") continue;
+      if (n.end <= pos) seg.splice(k, 1);
+      else if (n.start < pos) {
+        n.start = pos;
+        relabelFlowTextNode(n, src);
+        if (n.label === "") seg.splice(k, 1);
+      }
+    }
+  }
+}
+function parseFlowMultiSpec(src, group) {
+  const raw = src.slice(group.innerStart, group.innerEnd);
+  const m = /^\s*(?:(\d+)\s*-\s*(\d+)|-\s*(\d+)|(\d+))\s*\$\$/.exec(raw);
+  if (!m) return null;
+  let min, max, exact = null;
+  if (m[1] !== undefined) { min = parseInt(m[1], 10); max = parseInt(m[2], 10); }
+  else if (m[3] !== undefined) { min = 1; max = parseInt(m[3], 10); }
+  else { exact = parseInt(m[4], 10); min = exact; max = exact; }
+  let pos = group.innerStart + m[0].length;
+  let sep = null; // null means the default separator (a space)
+  const rest = src.slice(pos, group.innerEnd);
+  const dd = rest.indexOf("$$");
+  const pipe = rest.indexOf("|");
+  if (dd !== -1 && (pipe === -1 || dd < pipe)) {
+    sep = rest.slice(0, dd);
+    pos += dd + 2;
+  }
+  return { min, max, exact, sep, optionsStart: pos };
+}
+function processFlowGroup(group, src) {
+  const multi = parseFlowMultiSpec(src, group);
+  if (multi) {
+    group.multi = multi;
+    stripFlowPrefix(group, src, multi.optionsStart);
+  }
+  let anyWeight = false;
+  for (const seg of group.segments) {
+    seg.weight = 1;
+    const node = seg.length > 0 && seg[0].kind === "text" ? seg[0] : null;
+    if (!node) continue;
+    const wm = /^(\d+(?:\.\d+)?)::/.exec(src.slice(node.start, node.end));
+    if (!wm) continue;
+    seg.weight = parseFloat(wm[1]);
+    seg.hasWeight = true;
+    anyWeight = true;
+    node.start += wm[0].length;
+    relabelFlowTextNode(node, src);
+    if (node.label === "") seg.splice(seg.indexOf(node), 1);
+  }
+  if (anyWeight) {
+    group.hasWeights = true;
+    const live = group.segments.filter((s) => s.length > 0);
+    const total = live.reduce((a, s) => a + (s.weight || 1), 0);
+    if (total > 0) for (const s of live) s.percent = (s.weight || 1) / total * 100;
+  }
+}
+// Percent label format: integers without decimals ("40%"), otherwise one
+// decimal place ("33.3%", "29.4%").
+function formatFlowPercent(p) {
+  const r = Math.round(p * 10) / 10;
+  return (Number.isInteger(r) ? String(r) : r.toFixed(1)) + "%";
+}
+// Annotation wording (attached to the node just before a multi-select
+// group): range form "次のノードから{n1}個から{n2}個を…選択する", exact form
+// "次のノードから{n}個を…選択する"; the separator part is
+// "カスタムセパレータ「{sep}」で接続して選択する" for a declared separator
+// and "スペースで接続して選択する" for the default space separator.
+function flowMultiAnnotationText(multi) {
+  const count = multi.exact !== null && multi.exact !== undefined
+    ? multi.exact + "個"
+    : multi.min + "個から" + multi.max + "個";
+  const sepPart = multi.sep === null
+    ? "スペースで接続して選択する"
+    : "カスタムセパレータ「" + multi.sep.trim() + "」で接続して選択する";
+  return "次のノードから" + count + "を" + sepPart;
+}
+function findFirstFlowTextInNodes(nodes) {
+  for (const n of nodes) {
+    if (n.kind === "text") return n;
+    const t = findFirstFlowTextInSegments(n.segments);
+    if (t) return t;
+  }
+  return null;
+}
+function findFirstFlowTextInSegments(segments) {
+  for (const seg of segments) {
+    const t = findFirstFlowTextInNodes(seg);
+    if (t) return t;
+  }
+  return null;
+}
+function findLastFlowTextInNodes(nodes) {
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const n = nodes[i];
+    if (n.kind === "text") return n;
+    const t = findLastFlowTextInSegments(n.segments);
+    if (t) return t;
+  }
+  return null;
+}
+function findLastFlowTextInSegments(segments) {
+  for (let i = segments.length - 1; i >= 0; i--) {
+    const t = findLastFlowTextInNodes(segments[i]);
+    if (t) return t;
+  }
+  return null;
+}
+// Attach each multi-select group's annotation to the node immediately
+// before the group (the last content node of the preceding sibling). When
+// the group has no preceding node, fall back to its own first option node.
+function annotateFlowMultiSelects(segments) {
+  for (const seg of segments) {
+    for (let idx = 0; idx < seg.length; idx++) {
+      const node = seg[idx];
+      if (node.kind !== "group") continue;
+      if (node.multi) {
+        let target = null;
+        if (idx > 0) {
+          const prev = seg[idx - 1];
+          target = prev.kind === "text" ? prev : findLastFlowTextInSegments(prev.segments);
+        }
+        if (!target) target = findFirstFlowTextInSegments(node.segments);
+        if (target) {
+          const note = flowMultiAnnotationText(node.multi);
+          target.annotation = target.annotation ? target.annotation + " " + note : note;
+        }
+      }
+      annotateFlowMultiSelects(node.segments);
+    }
+  }
 }
 // Rebuild the full text after a flowchart node edit: the edited segment's
 // source range is replaced with the new string exactly as typed. Bracket or
@@ -746,10 +913,16 @@ function flowTextWidth(label) {
   return Math.min(230, Math.max(52, label.length * 15 + 24));
 }
 function makeFlowBox(label, kind, w, seg) {
+  // A multi-select annotation is drawn as a small second line inside the
+  // node's box, so an annotated box is taller (and at least wide enough
+  // for the annotation text) while its arrow line stays at the main row.
+  const annotation = seg && seg.annotation ? seg.annotation : null;
+  const bw = annotation ? Math.max(w, Math.min(360, annotation.length * 10 + 20)) : w;
+  const bh = annotation ? FLOW_NODE_H + 16 : FLOW_NODE_H;
   return {
-    w, h: FLOW_NODE_H, inX: 0, inY: FLOW_NODE_H / 2, outX: w, outY: FLOW_NODE_H / 2,
+    w: bw, h: bh, inX: 0, inY: FLOW_NODE_H / 2, outX: bw, outY: FLOW_NODE_H / 2,
     place(x, y, boxes) {
-      boxes.push({ x, y, w, h: FLOW_NODE_H, label, kind, segStart: seg ? seg.start : null, segEnd: seg ? seg.end : null });
+      boxes.push({ x, y, w: bw, h: bh, label, kind, annotation, segStart: seg ? seg.start : null, segEnd: seg ? seg.end : null });
     },
   };
 }
@@ -809,8 +982,13 @@ function flowNodeLayout(node) {
   }
   // Branched: branch lines leave a virtual fork point, run through each
   // parallel segment, and merge at a virtual merge point — no bracket node
-  // is rendered at either end.
-  const inner = flowBranchLayout(segs.map((s) => flowSeqLayout(s.map(flowNodeLayout))));
+  // is rendered at either end. Only when the group uses Wildcard weight
+  // prefixes does each fork arrow carry its option's percent label.
+  const inner = flowBranchLayout(segs.map((s) => {
+    const item = flowSeqLayout(s.map(flowNodeLayout));
+    if (node.hasWeights && typeof s.percent === "number") item.edgeLabel = formatFlowPercent(s.percent);
+    return item;
+  }));
   const w = FLOW_FORK_W + inner.w + FLOW_FORK_W;
   const h = Math.max(inner.h, FLOW_NODE_H);
   const midY = h / 2;
@@ -825,7 +1003,7 @@ function flowNodeLayout(node) {
       const mergeX = x + w;
       const mergeY = y + midY;
       for (const o of inner.offsets(ix, iy)) {
-        edges.push({ x1: forkX, y1: forkY, x2: o.x + o.it.inX, y2: o.y + o.it.inY });
+        edges.push({ x1: forkX, y1: forkY, x2: o.x + o.it.inX, y2: o.y + o.it.inY, label: o.it.edgeLabel || null });
         edges.push({ x1: o.x + o.it.outX, y1: o.y + o.it.outY, x2: mergeX, y2: mergeY });
       }
     },
@@ -1316,6 +1494,9 @@ function renderFlowchart() {
   let s = '<defs><marker id="flowArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--dim)"></path></marker></defs>';
   for (const e of chart.edges) {
     s += '<line class="flow-edge" x1="' + (e.x1 + pad) + '" y1="' + (e.y1 + pad) + '" x2="' + (e.x2 + pad) + '" y2="' + (e.y2 + pad) + '" marker-end="url(#flowArrow)"></line>';
+    if (e.label) {
+      s += '<text class="flow-edge-label" x="' + ((e.x1 + e.x2) / 2 + pad) + '" y="' + ((e.y1 + e.y2) / 2 + pad - 6) + '" text-anchor="middle">' + escapeHtml(e.label) + "</text>";
+    }
   }
   for (const b of chart.boxes) {
     if (b.kind === "empty") continue;
@@ -1327,7 +1508,8 @@ function renderFlowchart() {
       (editable ? ' data-seg-start="' + b.segStart + '" data-seg-end="' + b.segEnd + '" data-seg-label="' + escapeHtml(b.label).replace(/"/g, "&quot;") + '"' : "") +
       '><rect class="flow-box" x="' + (b.x + pad) + '" y="' + (b.y + pad) + '" width="' + b.w + '" height="' + b.h + '" rx="9"></rect>' +
       "<title>" + escapeHtml(editable ? b.label + "（クリックで編集）" : b.label) + "</title>" +
-      '<text class="flow-node-text" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + b.h / 2) + '" text-anchor="middle" dominant-baseline="central">' + escapeHtml(label) + "</text></g>";
+      '<text class="flow-node-text" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + (b.annotation ? FLOW_NODE_H / 2 : b.h / 2)) + '" text-anchor="middle" dominant-baseline="central">' + escapeHtml(label) + "</text>" +
+      (b.annotation ? '<text class="flow-annotation" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + FLOW_NODE_H + 11) + '" text-anchor="middle">' + escapeHtml(b.annotation) + "</text>" : "") + "</g>";
   }
   svg.innerHTML = s;
   // Fit the whole chart in the viewport when it is smaller than the screen.
