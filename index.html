@@ -1075,10 +1075,10 @@ function formatFlowPercent(p) {
   const r = Math.round(p * 10) / 10;
   return (Number.isInteger(r) ? String(r) : r.toFixed(1)) + "%";
 }
-// Annotation wording (attached to the node just before a multi-select
-// group): range form "次のノードから{n1}個から{n2}個を…選択する", exact form
-// "次のノードから{n}個を…選択する"; the separator part keeps the annotation
-// short — a declared separator is shown bare ("andで接続して選択する", no
+// Annotation wording (attached to the first option node of a multi-select
+// group): range form "{n1}個から{n2}個を…選択する", exact form
+// "{n}個を…選択する"; the separator part keeps the annotation short — a
+// declared separator is shown bare ("andで接続して選択する", no
 // "カスタムセパレータ「…」" wrapper) and the default is
 // "スペースで接続して選択する".
 function flowMultiAnnotationText(multi) {
@@ -1088,7 +1088,7 @@ function flowMultiAnnotationText(multi) {
   const sepPart = multi.sep === null
     ? "スペースで接続して選択する"
     : multi.sep.trim() + "で接続して選択する";
-  return "次のノードから" + count + "を" + sepPart;
+  return count + "を" + sepPart;
 }
 function findFirstFlowTextInNodes(nodes) {
   for (const n of nodes) {
@@ -2643,24 +2643,79 @@ function applyEditorInsert(next, selStart, selEnd, notice) {
   if (notice) flashNotice(notice);
 }
 
+// Infer the bracket pair to insert from the caret context: the innermost
+// pair enclosing the position, else the nearest pair before it, else the
+// first enabled pair.
+function inferEditorPair(pos) {
+  const maps = currentMaps();
+  const analysis = analyzeBrackets(text, maps);
+  let enclosing = null;
+  let before = null;
+  for (const b of analysis.brackets) {
+    if (!has(maps.openToClose, b.char) || b.match == null) continue;
+    if (b.index < pos && pos <= b.match) {
+      if (!enclosing || b.match - b.index < enclosing.match - enclosing.index) enclosing = b;
+    } else if (b.index < pos) {
+      if (!before || b.index > before.index) before = b;
+    }
+  }
+  const pick = enclosing || before;
+  if (pick) {
+    const pair = BRACKET_PAIRS.find((p) => p.open === pick.char && settings.enabledPairs.includes(p.id));
+    if (pair) return pair;
+  }
+  return BRACKET_PAIRS.find((p) => settings.enabledPairs.includes(p.id)) || BRACKET_PAIRS[2];
+}
+
+// Infer the delimiter to insert: inside a bracket group, the delimiter
+// used within that group wins; otherwise the nearest delimiter character
+// used before the position, else the nearest one after it, else "|".
+function inferEditorDelimiter(pos) {
+  const masked = maskCommentLines(text);
+  const candidates = new Set();
+  for (const ch of settings.breakSymbols + settings.paragraphSymbols + "|") {
+    if (!/\s/.test(ch)) candidates.add(ch);
+  }
+  const maps = currentMaps();
+  const analysis = analyzeBrackets(text, maps);
+  let enclosing = null;
+  for (const b of analysis.brackets) {
+    if (!has(maps.openToClose, b.char) || b.match == null) continue;
+    if (b.index < pos && pos <= b.match) {
+      if (!enclosing || b.match - b.index < enclosing.match - enclosing.index) enclosing = b;
+    }
+  }
+  if (enclosing) {
+    for (let i = pos - 1; i > enclosing.index; i--) {
+      if (candidates.has(masked.charAt(i))) return masked.charAt(i);
+    }
+    for (let i = pos; i < enclosing.match; i++) {
+      if (candidates.has(masked.charAt(i))) return masked.charAt(i);
+    }
+  }
+  for (let i = pos - 1; i >= 0; i--) {
+    if (candidates.has(masked.charAt(i))) return masked.charAt(i);
+  }
+  for (let i = pos; i < masked.length; i++) {
+    if (candidates.has(masked.charAt(i))) return masked.charAt(i);
+  }
+  return "|";
+}
+
+// A small floating popover near the pressed position with just the two
+// inferred inserts — no long list covering the editor.
 function openEditorInsertMenu(clientX, clientY) {
   const selStart = editor.selectionStart ?? text.length;
   const selEnd = editor.selectionEnd ?? selStart;
   const selected = text.slice(selStart, selEnd);
   closeEditorMenu();
   closeFlowMenu();
+  const pair = inferEditorPair(selStart);
+  const delim = inferEditorDelimiter(selStart);
   const menu = document.createElement("div");
   menu.className = "flow-menu";
   menu.setAttribute("role", "menu");
-  const h = document.createElement("h4");
-  h.textContent = selected !== "" ? "挿入メニュー（選択範囲）" : "挿入メニュー";
-  menu.appendChild(h);
-  const addHead = (label) => {
-    const p = document.createElement("h4");
-    p.textContent = label;
-    p.style.marginTop = "10px";
-    menu.appendChild(p);
-  };
+  menu.style.width = "240px";
   const addItem = (label, onClick) => {
     const btn = document.createElement("button");
     btn.type = "button";
@@ -2668,28 +2723,20 @@ function openEditorInsertMenu(clientX, clientY) {
     btn.addEventListener("click", onClick);
     menu.appendChild(btn);
   };
-  addHead("括弧を挿入");
-  for (const pair of BRACKET_PAIRS.filter((p) => settings.enabledPairs.includes(p.id))) {
-    addItem(pair.open + " " + pair.close + "（" + pair.name + "・" + pair.width + "）", () => {
-      const next = text.slice(0, selStart) + pair.open + selected + pair.close + text.slice(selEnd);
-      if (selected !== "") {
-        applyEditorInsert(next, selStart + pair.open.length + selected.length + pair.close.length, selStart + pair.open.length + selected.length + pair.close.length, "括弧で囲みました");
-      } else {
-        applyEditorInsert(next, selStart + pair.open.length, selStart + pair.open.length, "括弧を挿入しました");
-      }
-    });
-  }
-  addHead("区切り文字を挿入");
-  const delimChars = [];
-  for (const ch of settings.breakSymbols + settings.paragraphSymbols + "|") {
-    if (!delimChars.includes(ch) && !/\s/.test(ch)) delimChars.push(ch);
-  }
-  for (const ch of delimChars) {
-    addItem(ch, () => {
-      const next = text.slice(0, selStart) + ch + text.slice(selEnd);
-      applyEditorInsert(next, selStart + ch.length, selStart + ch.length, "区切り文字を挿入しました");
-    });
-  }
+  addItem(pair.open + " " + pair.close + "（" + pair.name + "・" + pair.width + "）" + (selected !== "" ? "で囲む" : "を挿入"), () => {
+    const next = text.slice(0, selStart) + pair.open + selected + pair.close + text.slice(selEnd);
+    if (selected !== "") {
+      const at = selStart + pair.open.length + selected.length + pair.close.length;
+      applyEditorInsert(next, at, at, "括弧で囲みました");
+    } else {
+      const at = selStart + pair.open.length;
+      applyEditorInsert(next, at, at, "括弧を挿入しました");
+    }
+  });
+  addItem("「" + delim + "」を挿入", () => {
+    const next = text.slice(0, selStart) + delim + text.slice(selEnd);
+    applyEditorInsert(next, selStart + delim.length, selStart + delim.length, "区切り文字を挿入しました");
+  });
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.textContent = "キャンセル";
