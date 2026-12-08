@@ -2191,8 +2191,8 @@ function startFlowNodeEdit(box) {
     const s = input.selectionStart ?? 0;
     const en = input.selectionEnd ?? 0;
     selBtn.style.display = en > s ? "" : "none";
-    const p = inferEditorPair((box.segStart ?? 0) + s);
-    const d = inferEditorDelimiter((box.segStart ?? 0) + s);
+    const p = inferEditorPair(editorCaretPos());
+    const d = inferEditorDelimiter(editorCaretPos());
     insPairBtn.textContent = p.open + p.close;
     insPairBtn.title = "括弧を挿入（" + p.name + "・" + p.width + "）" + (en > s ? "：選択範囲を囲む" : "");
     insDelimBtn.textContent = d;
@@ -2264,7 +2264,7 @@ function startFlowNodeEdit(box) {
     const s = input.selectionStart ?? 0;
     const en = input.selectionEnd ?? s;
     const sel = input.value.slice(s, en);
-    const p = inferEditorPair((box.segStart ?? 0) + s);
+    const p = inferEditorPair(editorCaretPos());
     setDraft(input.value.slice(0, s) + p.open + sel + p.close + input.value.slice(en),
       sel !== "" ? s + p.open.length + sel.length + p.close.length : s + p.open.length);
   });
@@ -2273,7 +2273,7 @@ function startFlowNodeEdit(box) {
     const s = input.selectionStart ?? 0;
     const en = input.selectionEnd ?? s;
     const sel = input.value.slice(s, en);
-    const d = inferEditorDelimiter((box.segStart ?? 0) + s);
+    const d = inferEditorDelimiter(editorCaretPos());
     if (sel !== "") {
       setDraft(input.value.slice(0, s) + d + sel + d + input.value.slice(en), s + d.length + sel.length + d.length);
     } else {
@@ -2344,6 +2344,30 @@ function applyFlowAction(next, notice) {
   render();
   renderFlowchart();
   if (notice) flashNotice(notice);
+}
+
+// Draggable menus: swipe/drag the menu body to move it; buttons, inputs
+// and forms inside stay interactive.
+function makeMenuDraggable(menu) {
+  let drag = null;
+  menu.addEventListener("pointerdown", (e) => {
+    if (e.target && e.target.closest && e.target.closest("button, input, select, textarea, a, label")) return;
+    drag = { x: e.clientX, y: e.clientY, left: menu.offsetLeft, top: menu.offsetTop, moved: false };
+    try { menu.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  menu.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+    if (drag.moved) {
+      menu.style.left = Math.max(0, Math.min(window.innerWidth - 40, drag.left + dx)) + "px";
+      menu.style.top = Math.max(0, Math.min(window.innerHeight - 30, drag.top + dy)) + "px";
+    }
+  });
+  const endDrag = () => { drag = null; };
+  menu.addEventListener("pointerup", endDrag);
+  menu.addEventListener("pointercancel", endDrag);
 }
 
 function showFlowMenu(clientX, clientY, title, build) {
@@ -2798,6 +2822,14 @@ function applyEditorInsert(next, selStart, selEnd, notice) {
     syncScroll();
   });
   if (notice) flashNotice(notice);
+}
+
+// The main text editor's caret position (selection start). The flowchart
+// screen alone cannot provide insertion context, so the node edit window
+// infers its bracket / delimiter from this position instead.
+function editorCaretPos() {
+  const v = editor.selectionStart;
+  return typeof v === "number" ? v : cursor;
 }
 
 function inferEditorPair(pos) {
