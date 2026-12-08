@@ -61,7 +61,9 @@ button:disabled { opacity: 0.4; cursor: default; }
   display: inline-flex; align-items: center; gap: 6px;
 }
 @media (min-width: 640px) { .btn-format, .btn-flatten { flex: none; padding: 0 32px; } }
-.sub-actions { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.main-toolbar { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.main-toolbar::-webkit-scrollbar { display: none; }
+.sub-row { margin-top: 6px; display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .btn-pill {
   border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
   color: var(--text); padding: 6px 14px; font-size: 14px;
@@ -147,8 +149,19 @@ button:disabled { opacity: 0.4; cursor: default; }
   width: auto; background: #0f766e; color: #fff; font-weight: 700; text-align: center; padding: 8px 14px;
 }
 .flow-menu .fm-err { margin: 6px 0 0; font-size: 12px; color: #dc2626; }
-.flow-selbar {
-  position: absolute; z-index: 6; display: flex; gap: 6px; flex-wrap: wrap;
+.flow-edit-panel {
+  position: absolute; z-index: 6; max-width: calc(100vw - 16px);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 6px; box-shadow: 0 10px 24px rgba(0,0,0,0.35);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.flow-edit-toolbar { display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.flow-edit-toolbar::-webkit-scrollbar { display: none; }
+.flow-edit-toolbar .btn-icon { width: 38px; height: 38px; }
+.flow-edit-toolbar .btn-icon svg { width: 19px; height: 19px; }
+.flow-edit-panel > button {
+  border-radius: 999px; border: 1px solid var(--border); background: #0f766e; color: #fff;
+  padding: 6px 12px; font-size: 12px; font-weight: 700; min-height: 0; align-self: flex-start;
 }
 .flow-selbar button {
   border-radius: 999px; border: 1px solid var(--border); background: #0f766e; color: #fff;
@@ -239,11 +252,12 @@ button:disabled { opacity: 0.4; cursor: default; }
   padding: 8px 16px; font-size: 14px; font-weight: 500; box-shadow: 0 10px 15px rgba(0,0,0,0.3);
 }
 /* Settings dialog */
+#helpOverlay { display: none; position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,0.5); align-items: flex-end; justify-content: center; }
 #settingsOverlay {
   position: fixed; inset: 0; z-index: 20; display: none;
   align-items: flex-end; justify-content: center; background: rgba(0,0,0,0.5);
 }
-@media (min-width: 640px) { #settingsOverlay { align-items: center; } }
+@media (min-width: 640px) { #settingsOverlay { align-items: center; } #helpOverlay { align-items: center; } }
 .settings-sheet {
   max-height: 88vh; width: 100%; max-width: 36rem; overflow-y: auto;
   border-radius: 16px 16px 0 0; background: var(--surface); color: var(--text);
@@ -308,39 +322,34 @@ button:disabled { opacity: 0.4; cursor: default; }
   margin-top: 4px; width: 100%; border-radius: var(--radius); border: 1px solid var(--border);
   background: transparent; color: var(--text); padding: 8px 12px; font-size: 14px;
 }
+.help-body p { margin: 0 0 10px; font-size: 14px; line-height: 1.7; }
 .reset-section { border-top: 1px solid var(--border); padding-top: 16px; }
 .hidden { display: none !important; }
 </style>
 </head>
 <body>
 <div class="main-actions">
-  <div class="row">
-    <button type="button" id="btnFormat" class="btn-format">整形する</button>
-    <button type="button" id="btnFlatten" class="btn-flatten">一行化する</button>
-    <button type="button" id="btnSettings" class="btn-sub" aria-haspopup="dialog">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-      設定
-    </button>
-  </div>
-  <div class="sub-actions" role="toolbar" aria-label="編集ツールバー">
+  <div class="main-toolbar" role="toolbar" aria-label="編集ツールバー">
     <input type="file" id="fileInput" accept=".txt,.md,.text,text/plain" class="hidden" aria-label="開くファイルを選択">
+    <button type="button" id="btnFormat" class="btn-icon" title="整形" aria-label="整形"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"></path><path d="M9 12h11"></path><path d="M9 18h11"></path><path d="M4 10.2v3.6L6.8 12z" fill="currentColor" stroke="none"></path></svg></button>
+    <button type="button" id="btnFlatten" class="btn-icon" title="短縮化" aria-label="短縮化"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"></path><path d="M21 8h-3a2 2 0 0 1-2-2V3"></path><path d="M3 16h3a2 2 0 0 1 2 2v3"></path><path d="M16 21v-3a2 2 0 0 1 2-2h3"></path></svg></button>
     <button type="button" id="btnOpen" class="btn-icon" title="ファイルを開く" aria-label="ファイルを開く">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"></path></svg>
     </button>
     <button type="button" id="btnSave" class="btn-icon" title="ファイルに保存" aria-label="ファイルに保存">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"></path><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"></path><path d="M7 3v4a1 1 0 0 0 1 1h7"></path></svg>
     </button>
-    <button type="button" id="btnCopy" class="btn-icon" title="コピー" aria-label="コピー">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>
-    </button>
-    <button type="button" id="btnPaste" class="btn-icon" title="貼り付け" aria-label="貼り付け">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>
-    </button>
     <button type="button" id="btnUndo" class="btn-icon" title="アンドゥ（元に戻す）" aria-label="アンドゥ（元に戻す）">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"></path></svg>
     </button>
     <button type="button" id="btnRedo" class="btn-icon" title="リドゥ（やり直す）" aria-label="リドゥ（やり直す）">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"></path><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"></path></svg>
+    </button>
+    <button type="button" id="btnCopy" class="btn-icon" title="コピー" aria-label="コピー">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>
+    </button>
+    <button type="button" id="btnPaste" class="btn-icon" title="貼り付け" aria-label="貼り付け">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>
     </button>
     <button type="button" id="btnInsPair" class="btn-icon btn-glyph" title="括弧を挿入" aria-label="括弧を挿入">{}</button>
     <button type="button" id="btnInsDelim" class="btn-icon btn-glyph" title="区切り文字を挿入" aria-label="区切り文字を挿入">|</button>
@@ -350,9 +359,13 @@ button:disabled { opacity: 0.4; cursor: default; }
     <button type="button" id="btnRandom" class="btn-icon" title="ランダム生成（Wildcard文法で1回抽選）" aria-label="ランダム生成">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="4"></rect><circle cx="8.2" cy="8.2" r="0.6" fill="currentColor"></circle><circle cx="15.8" cy="8.2" r="0.6" fill="currentColor"></circle><circle cx="12" cy="12" r="0.6" fill="currentColor"></circle><circle cx="8.2" cy="15.8" r="0.6" fill="currentColor"></circle><circle cx="15.8" cy="15.8" r="0.6" fill="currentColor"></circle></svg>
     </button>
+    <button type="button" id="btnHelp" class="btn-icon" title="ヘルプ" aria-label="ヘルプ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.4 9.3A2.7 2.7 0 1 1 12 12.7c-.8.35-1.1.85-1.1 1.8"></path><circle cx="11" cy="17.3" r="0.5" fill="currentColor"></circle></svg></button>
+    <button type="button" id="btnSettings" class="btn-icon" title="設定" aria-label="設定" aria-haspopup="dialog"><svg  viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button>
     <button type="button" id="btnClear" class="btn-icon danger" title="消去" aria-label="消去">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
     </button>
+  </div>
+  <div class="sub-row">
     <button type="button" id="btnExpandAll" class="btn-pill hidden">すべて展開</button>
     <span class="filename" id="fileNameLabel">text.txt</span>
   </div>
@@ -407,6 +420,22 @@ button:disabled { opacity: 0.4; cursor: default; }
   <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。ノード・矢印・注釈を長押しするとサブメニューが開きます（ノードの削除／選択肢の追加／複数選択／折りたたみ、矢印の重み付け、注釈の個数・セパレータ変更）。ノード編集中に文字列を選択すると「選択肢を追加（括弧で分割）」も使えます。「#」を含む行はコメント行として扱われ、ノードの直前のコメント行はそのノードの題名として表示されます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。設定の「区切り文字」（初期設定は読点・ピリオド・セミコロン）で区切られた次のノードは、次の行へ折り返して表示します。文字列の編集は、ノードを長押ししたメニューの「文字列を編集」から行います（タップでの直接編集はしません）。折りたたんだ括弧は「{…}」の形で表示され、長押しで展開できます。Wildcard文法の重み指定（5:: など）がある括弧では各分岐の矢印に選択確率を表示し、マルチセレクト指定（$$）がある場合は第一選択肢のノードに注釈を表示します。</p>
 </div>
 
+<div id="helpOverlay">
+  <div class="settings-sheet" role="dialog" aria-modal="true" aria-label="ヘルプ">
+    <div class="settings-head">
+      <h2>ヘルプ</h2>
+      <button type="button" id="btnCloseHelp" class="btn-close" aria-label="ヘルプを閉じる">✕</button>
+    </div>
+    <div class="help-body">
+      <p><strong>整形</strong>：括弧の入れ子に合わせて改行とインデントを付けます。<strong>短縮化</strong>：改行とインデントを取り除いて戻します（コメント行の前後の改行だけ残ります）。</p>
+      <p><strong>括弧／区切り記号ボタン</strong>：キャレット位置の文脈から推定した括弧と区切り文字を挿入します。範囲選択中は、括弧は選択範囲を囲み、区切り記号は範囲の前後に入ります。</p>
+      <p><strong>コメント行</strong>：「#」を含む行はコメントとして扱われ、括弧チェック・整形の構造・フローチャート・ランダム生成の対象外になります。ノードの直前のコメント行は、そのノードの題名としてフローチャートに表示されます。</p>
+      <p><strong>折りたたみ</strong>：エディタで括弧をクリックすると中身を折りたたみ／展開できます（表示だけの切り替えで、テキスト自体は変わりません）。</p>
+      <p><strong>フローチャート</strong>：括弧と区切り記号で分割したノードが矢印でつながり、括弧内は分岐して閉じ括弧で合流します。ノードを長押しするとメニュー（編集／コメント／削除／選択肢の追加／複数選択／折りたたみ）が開きます。Wildcard文法（重み n::、複数選択 $$）にも対応します。</p>
+      <p>テキストと設定は自動保存されます。インデント方式や括弧の定義は「設定」から変更できます。</p>
+    </div>
+  </div>
+</div>
 <div id="settingsOverlay">
   <div class="settings-sheet" role="dialog" aria-modal="true" aria-label="設定">
     <div class="settings-head">
@@ -2104,9 +2133,36 @@ function startFlowNodeEdit(box) {
   // the split point, and the whole node is wrapped in the same bracket pair
   // as one level out, split into two choices at that point.
   const selBar = document.createElement("div");
-  selBar.className = "flow-selbar";
+  selBar.className = "flow-edit-panel";
   selBar.style.left = (box.x + flowState.pad) + "px";
-  selBar.style.top = Math.max(0, box.y + flowState.pad - 34) + "px";
+  selBar.style.top = Math.max(0, box.y + flowState.pad - 76) + "px";
+  // Header toolbar (scrollable, same idea as the main toolbar):
+  // undo / redo / copy / paste / bracket / delimiter icon buttons acting
+  // on this input. Undo/redo use a per-session history of the draft.
+  const editToolbar = document.createElement("div");
+  editToolbar.className = "flow-edit-toolbar";
+  editToolbar.setAttribute("role", "toolbar");
+  editToolbar.setAttribute("aria-label", "文字列編集ツールバー");
+  const svgOpen = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+  const mkIconBtn = (inner, title) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn-icon";
+    b.title = title;
+    b.setAttribute("aria-label", title);
+    b.innerHTML = inner;
+    b.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); });
+    editToolbar.appendChild(b);
+    return b;
+  };
+  const edUndoBtn = mkIconBtn(svgOpen + '<path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"></path></svg>', "アンドゥ（元に戻す）");
+  const edRedoBtn = mkIconBtn(svgOpen + '<path d="m15 14 5-5-5-5"></path><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"></path></svg>', "リドゥ（やり直す）");
+  const edCopyBtn = mkIconBtn(svgOpen + '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>', "コピー");
+  const edPasteBtn = mkIconBtn(svgOpen + '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg>', "貼り付け");
+  const insPairBtn = mkIconBtn("{}", "括弧を挿入");
+  insPairBtn.classList.add("btn-glyph");
+  const insDelimBtn = mkIconBtn("|", "区切り記号を挿入");
+  insDelimBtn.classList.add("btn-glyph");
   const selBtn = document.createElement("button");
   selBtn.type = "button";
   selBtn.textContent = "選択肢を追加（括弧で分割）";
@@ -2126,56 +2182,104 @@ function startFlowNodeEdit(box) {
     commitFlowNodeEdit();
     flashNotice("ノードを選択肢に分割しました");
   });
+  selBar.appendChild(editToolbar);
   selBar.appendChild(selBtn);
-  // Insert buttons (same as the text editor's toolbar buttons): insert
-  // the inferred bracket pair / delimiter into the input — wrapping the
-  // selection, or on both sides of it for the delimiter — without
-  // committing the edit.
-  const insPairBtn = document.createElement("button");
-  insPairBtn.type = "button";
-  const insDelimBtn = document.createElement("button");
-  insDelimBtn.type = "button";
-  for (const b of [insPairBtn, insDelimBtn]) {
-    b.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); });
-    selBar.appendChild(b);
-  }
-  const applyInputInsert = (wrap) => {
-    const v = input.value;
-    const s = input.selectionStart ?? 0;
-    const en = input.selectionEnd ?? s;
-    const sel = v.slice(s, en);
-    const r = wrap(ed_startOf(input, box), s, sel);
-    input.value = v.slice(0, s) + r.insert + v.slice(en);
-    input.focus();
-    try { input.setSelectionRange(r.at, r.at); } catch (_) {}
-    updateSelBar();
-  };
-  function ed_startOf(inp, bx) { return (bx.segStart ?? 0) + (inp.selectionStart ?? 0); }
-  insPairBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    applyInputInsert((sourcePos, s, sel) => {
-      const p = inferEditorPair(sourcePos);
-      return { insert: p.open + sel + p.close, at: s + p.open.length + sel.length + p.close.length };
-    });
-  });
-  insDelimBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    applyInputInsert((sourcePos, s, sel) => {
-      const d = inferEditorDelimiter(sourcePos);
-      return sel !== ""
-        ? { insert: d + sel + d, at: s + d.length + sel.length + d.length }
-        : { insert: d, at: s + d.length };
-    });
-  });
+  let lastVal = input.value;
+  const edUndoStack = [];
+  const edRedoStack = [];
   const updateSelBar = () => {
     const s = input.selectionStart ?? 0;
     const en = input.selectionEnd ?? 0;
     selBtn.style.display = en > s ? "" : "none";
     const p = inferEditorPair((box.segStart ?? 0) + s);
     const d = inferEditorDelimiter((box.segStart ?? 0) + s);
-    insPairBtn.textContent = p.open + p.close + (en > s ? " 選択範囲を括弧で囲む" : " 括弧を挿入");
-    insDelimBtn.textContent = d + " 区切り文字を挿入";
+    insPairBtn.textContent = p.open + p.close;
+    insPairBtn.title = "括弧を挿入（" + p.name + "・" + p.width + "）" + (en > s ? "：選択範囲を囲む" : "");
+    insDelimBtn.textContent = d;
+    insDelimBtn.title = "区切り記号を挿入（" + d + "）";
+    edUndoBtn.disabled = edUndoStack.length === 0;
+    edRedoBtn.disabled = edRedoStack.length === 0;
   };
+  const setDraft = (nv, at) => {
+    if (nv !== lastVal) {
+      edUndoStack.push(lastVal);
+      edRedoStack.length = 0;
+      lastVal = nv;
+      input.value = nv;
+    }
+    input.focus();
+    try { input.setSelectionRange(at, at); } catch (_) {}
+    updateSelBar();
+  };
+  input.addEventListener("input", () => {
+    if (input.value !== lastVal) {
+      edUndoStack.push(lastVal);
+      edRedoStack.length = 0;
+      lastVal = input.value;
+    }
+    updateSelBar();
+  });
+  edUndoBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (edUndoStack.length === 0) return;
+    edRedoStack.push(lastVal);
+    lastVal = edUndoStack.pop();
+    input.value = lastVal;
+    input.focus();
+    try { input.setSelectionRange(lastVal.length, lastVal.length); } catch (_) {}
+    updateSelBar();
+  });
+  edRedoBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (edRedoStack.length === 0) return;
+    edUndoStack.push(lastVal);
+    lastVal = edRedoStack.pop();
+    input.value = lastVal;
+    input.focus();
+    try { input.setSelectionRange(lastVal.length, lastVal.length); } catch (_) {}
+    updateSelBar();
+  });
+  edCopyBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const s = input.selectionStart ?? 0;
+    const en = input.selectionEnd ?? s;
+    const t = en > s ? input.value.slice(s, en) : input.value;
+    if (!navigator.clipboard || !navigator.clipboard.writeText) { flashNotice("コピーできませんでした"); return; }
+    navigator.clipboard.writeText(t).then(
+      () => flashNotice("コピーしました"),
+      () => flashNotice("コピーできませんでした"));
+  });
+  edPasteBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!navigator.clipboard || !navigator.clipboard.readText) { flashNotice("貼り付けできませんでした"); return; }
+    navigator.clipboard.readText().then((clip) => {
+      if (!clip) { flashNotice("クリップボードが空です"); return; }
+      const s = input.selectionStart ?? input.value.length;
+      const en = input.selectionEnd ?? s;
+      setDraft(input.value.slice(0, s) + clip + input.value.slice(en), s + clip.length);
+    }, () => flashNotice("貼り付けできませんでした。クリップボードの読み取りが許可されていない場合は、長押し／右クリックの貼り付けを使ってください"));
+  });
+  insPairBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const s = input.selectionStart ?? 0;
+    const en = input.selectionEnd ?? s;
+    const sel = input.value.slice(s, en);
+    const p = inferEditorPair((box.segStart ?? 0) + s);
+    setDraft(input.value.slice(0, s) + p.open + sel + p.close + input.value.slice(en),
+      sel !== "" ? s + p.open.length + sel.length + p.close.length : s + p.open.length);
+  });
+  insDelimBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const s = input.selectionStart ?? 0;
+    const en = input.selectionEnd ?? s;
+    const sel = input.value.slice(s, en);
+    const d = inferEditorDelimiter((box.segStart ?? 0) + s);
+    if (sel !== "") {
+      setDraft(input.value.slice(0, s) + d + sel + d + input.value.slice(en), s + d.length + sel.length + d.length);
+    } else {
+      setDraft(input.value.slice(0, s) + d + input.value.slice(en), s + d.length);
+    }
+  });
   updateSelBar();
   input.addEventListener("select", updateSelBar);
   input.addEventListener("keyup", updateSelBar);
@@ -2863,6 +2967,15 @@ $("btnCloseSettings").addEventListener("click", () => {
 });
 $("settingsOverlay").addEventListener("click", (e) => {
   if (e.target === $("settingsOverlay")) $("settingsOverlay").style.display = "none";
+});
+$("btnHelp").addEventListener("click", () => {
+  $("helpOverlay").style.display = "flex";
+});
+$("btnCloseHelp").addEventListener("click", () => {
+  $("helpOverlay").style.display = "none";
+});
+$("helpOverlay").addEventListener("click", (e) => {
+  if (e.target === $("helpOverlay")) $("helpOverlay").style.display = "none";
 });
 $("chkBreakBeforeOpen").addEventListener("change", (e) => {
   updateSettings({ ...settings, breakBeforeOpen: e.target.checked });
