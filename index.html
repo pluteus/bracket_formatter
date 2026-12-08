@@ -253,7 +253,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 .btn-sym.active { background: #0f766e; color: #fff; border-color: #0f766e; }
 .field-label { margin-top: 12px; display: block; font-size: 14px; }
-#breakSymbolsInput {
+#breakSymbolsInput, #paragraphSymbolsInput {
   margin-top: 4px; width: 100%; border-radius: var(--radius); border: 1px solid var(--border);
   background: transparent; color: var(--text); padding: 8px 12px; font-size: 14px;
 }
@@ -342,7 +342,7 @@ button:disabled { opacity: 0.4; cursor: default; }
       <svg id="flowSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="テキストから生成したフローチャート"></svg>
     </div>
   </div>
-  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。ノードをクリックすると文字列をその場で編集でき、テキストエディタにも反映されます。Wildcard文法の重み指定（5:: など）がある括弧では各分岐の矢印に選択確率を表示し、マルチセレクト指定（$$）がある場合は直前のノードに注釈を表示します。</p>
+  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。設定の「区切り文字」（初期設定は読点・ピリオド・セミコロン）で区切られた次のノードは、次の行へ折り返して表示します。ノードをクリックすると文字列をその場で編集でき、テキストエディタにも反映されます。Wildcard文法の重み指定（5:: など）がある括弧では各分岐の矢印に選択確率を表示し、マルチセレクト指定（$$）がある場合は直前のノードに注釈を表示します。</p>
 </div>
 
 <div id="settingsOverlay">
@@ -397,6 +397,15 @@ button:disabled { opacity: 0.4; cursor: default; }
         <p class="section-note">空白は無視されます。括弧として有効な文字は、記号ではなく括弧として扱われます。</p>
       </section>
 
+      <section>
+        <h3>区切り文字（2回改行・フローチャートで折り返し）</h3>
+        <p class="section-note">ここで指定した記号の直後では、整形のときに2回改行（空行）します。フローチャートでも、この記号で区切られた次のノードは次の行へ折り返して表示するので、横に長くなりすぎません。</p>
+        <div class="sym-row" id="paraSymPresets"></div>
+        <label class="field-label" for="paragraphSymbolsInput">記号を直接入力</label>
+        <input id="paragraphSymbolsInput" type="text" placeholder="例: 、.;">
+        <p class="section-note">空白は無視されます。初期設定は読点・ピリオド・セミコロンです。</p>
+      </section>
+
       <section class="reset-section">
         <button type="button" class="btn-pill" id="btnResetSettings">設定を初期状態に戻す</button>
         <p class="section-note">設定は自動保存され、次回開いたときも引き継がれます。</p>
@@ -431,7 +440,8 @@ indentKind: "spaces",
 spaceCount: 2,
 breakBeforeOpen: false,
 enabledPairs: [...ALL_PAIR_IDS],
-breakSymbols: "",
+breakSymbols: "。,，|｜：・",
+paragraphSymbols: "、.;；．",
 };
 function indentUnitOf(settings) {
 if (settings.indentKind === "tab") return "\t";
@@ -461,8 +471,11 @@ typeof r.breakBeforeOpen === "boolean"? r.breakBeforeOpen: DEFAULT_SETTINGS.brea
 const enabledPairs = Array.isArray(r.enabledPairs)
 ? r.enabledPairs.filter((id) => typeof id === "string" && ALL_PAIR_IDS.includes(id))
 : [...ALL_PAIR_IDS];
-const breakSymbols = typeof r.breakSymbols === "string"? r.breakSymbols.slice(0, 64): "";
-return { indentKind, spaceCount, breakBeforeOpen, enabledPairs, breakSymbols};
+const isLegacy = !("paragraphSymbols" in r);
+let breakSymbols = typeof r.breakSymbols === "string"? r.breakSymbols.slice(0, 64): DEFAULT_SETTINGS.breakSymbols;
+if (isLegacy && breakSymbols === "") breakSymbols = DEFAULT_SETTINGS.breakSymbols;
+const paragraphSymbols = typeof r.paragraphSymbols === "string"? r.paragraphSymbols.slice(0, 64): DEFAULT_SETTINGS.paragraphSymbols;
+return { indentKind, spaceCount, breakBeforeOpen, enabledPairs, breakSymbols, paragraphSymbols};
 }
 function mapsForPairs(pairIds) {
 const openToClose = {};
@@ -531,25 +544,33 @@ const breakSet = new Set();
 for (const ch of options.breakSymbols) {
 if (!isCollapsibleWs(ch)) breakSet.add(ch);
 }
+const paraSet = new Set();
+for (const ch of options.paragraphSymbols || "") {
+if (!isCollapsibleWs(ch)) paraSet.add(ch);
+}
 let out = "";
 let depth = 0;
 let lineHasContent = false;
 let pendingSpace = false;
 let pendingBreak = false;
-const newline = () => {
-out += "\n" + indentUnit.repeat(depth);
+let pendingPara = false;
+const newline = (para) => {
+out += (para ? "\n\n" : "\n") + indentUnit.repeat(depth);
 lineHasContent = false;
 pendingSpace = false;
 pendingBreak = false;
+pendingPara = false;
 };
 for (let i = 0; i < src.length; i++) {
 const ch = src.charAt(i);
 if (isCollapsibleWs(ch)) {
-if (lineHasContent &&!pendingBreak) pendingSpace = true;
+if (lineHasContent &&!pendingBreak &&!pendingPara) pendingSpace = true;
 continue;
 }
 if (has(maps.openToClose, ch)) {
-if (pendingBreak) {
+if (pendingPara) {
+newline(true);
+} else if (pendingBreak) {
 newline();
 } else if (options.breakBeforeOpen && lineHasContent) {
 newline();
@@ -558,6 +579,7 @@ out += " ";
 }
 pendingSpace = false;
 pendingBreak = false;
+pendingPara = false;
 out += ch;
 lineHasContent = true;
 depth++;
@@ -571,6 +593,7 @@ continue;
 }
 if (has(maps.closeToOpen, ch)) {
 pendingBreak = false;
+pendingPara = false;
 pendingSpace = false;
 depth = Math.max(0, depth - 1);
 const matchingOpen = maps.closeToOpen[ch]?? "";
@@ -584,14 +607,17 @@ out += ch;
 lineHasContent = true;
 continue;
 }
-if (pendingBreak &&!breakSet.has(ch)) {
+if (pendingPara &&!paraSet.has(ch) &&!breakSet.has(ch)) {
+newline(true);
+} else if (pendingBreak &&!breakSet.has(ch) &&!paraSet.has(ch)) {
 newline();
 }
 if (pendingSpace && lineHasContent) out += " ";
 pendingSpace = false;
 out += ch;
 lineHasContent = true;
-if (breakSet.has(ch)) pendingBreak = true;
+if (paraSet.has(ch)) { pendingPara = true; pendingBreak = false; }
+else if (breakSet.has(ch)) pendingBreak = true;
 }
 return out.replace(/\s+$/, "");
 }
@@ -670,16 +696,26 @@ function popHistoryValue(stack) {
 // the pair closes. Outside brackets, delimiters just split the sequence into
 // consecutive nodes. Bracket and delimiter characters themselves are never
 // drawn — only the content segments become visible, editable nodes.
-function flowDelimiterSet(breakSymbols, maps) {
+function flowDelimiterSet(breakSymbols, maps, paragraphSymbols) {
   const set = new Set();
-  for (const ch of breakSymbols) {
+  for (const ch of breakSymbols + (paragraphSymbols || "")) {
     if (isCollapsibleWs(ch)) continue;
     if (has(maps.openToClose, ch) || has(maps.closeToOpen, ch)) continue;
     set.add(ch);
   }
   return set;
 }
-function parseFlow(text, maps, delimSet) {
+function flowParaSet(paragraphSymbols, maps) {
+  const set = new Set();
+  for (const ch of paragraphSymbols || "") {
+    if (isCollapsibleWs(ch)) continue;
+    if (has(maps.openToClose, ch) || has(maps.closeToOpen, ch)) continue;
+    set.add(ch);
+  }
+  return set;
+}
+function parseFlow(text, maps, delimSet, paraSet) {
+  paraSet = paraSet || new Set();
   const state = { i: 0 };
   // Each text node records the source range [start, end) of its trimmed core
   // in the original text, so a flowchart node edit can be substituted back
@@ -729,6 +765,7 @@ function parseFlow(text, maps, delimSet) {
       // newline symbols. Outside brackets only the configured symbols split.
       if (delimSet.has(ch) || (closeChar !== null && ch === "|")) {
         buf = flushInto(segments, buf, bufStart);
+        if (paraSet.has(ch)) segments[segments.length - 1].wrapAfter = true;
         segments.push([]);
         state.i++;
         continue;
@@ -827,16 +864,17 @@ function formatFlowPercent(p) {
 }
 // Annotation wording (attached to the node just before a multi-select
 // group): range form "次のノードから{n1}個から{n2}個を…選択する", exact form
-// "次のノードから{n}個を…選択する"; the separator part is
-// "カスタムセパレータ「{sep}」で接続して選択する" for a declared separator
-// and "スペースで接続して選択する" for the default space separator.
+// "次のノードから{n}個を…選択する"; the separator part keeps the annotation
+// short — a declared separator is shown bare ("andで接続して選択する", no
+// "カスタムセパレータ「…」" wrapper) and the default is
+// "スペースで接続して選択する".
 function flowMultiAnnotationText(multi) {
   const count = multi.exact !== null && multi.exact !== undefined
     ? multi.exact + "個"
     : multi.min + "個から" + multi.max + "個";
   const sepPart = multi.sep === null
     ? "スペースで接続して選択する"
-    : "カスタムセパレータ「" + multi.sep.trim() + "」で接続して選択する";
+    : multi.sep.trim() + "で接続して選択する";
   return "次のノードから" + count + "を" + sepPart;
 }
 function findFirstFlowTextInNodes(nodes) {
@@ -873,26 +911,29 @@ function findLastFlowTextInSegments(segments) {
 // Attach each multi-select group's annotation to the node immediately
 // before the group (the last content node of the preceding sibling). When
 // the group has no preceding node, fall back to its own first option node.
-function annotateFlowMultiSelects(segments) {
+function annotateFlowMultiSelects(segments, initialLast) {
+  // The annotation goes to the content node immediately before the group in
+  // document order — tracked across segment boundaries too, so a delimiter
+  // just before the group (e.g. "he has、{2$$…}") still annotates the
+  // preceding node ("he has"), never the group's first option ("apple").
+  // Only a group at the very start falls back to its own first option node.
+  let last = initialLast || null;
   for (const seg of segments) {
-    for (let idx = 0; idx < seg.length; idx++) {
-      const node = seg[idx];
-      if (node.kind !== "group") continue;
+    for (const node of seg) {
+      if (node.kind === "text") { last = node; continue; }
       if (node.multi) {
-        let target = null;
-        if (idx > 0) {
-          const prev = seg[idx - 1];
-          target = prev.kind === "text" ? prev : findLastFlowTextInSegments(prev.segments);
-        }
-        if (!target) target = findFirstFlowTextInSegments(node.segments);
+        const target = last || findFirstFlowTextInSegments(node.segments);
         if (target) {
           const note = flowMultiAnnotationText(node.multi);
           target.annotation = target.annotation ? target.annotation + " " + note : note;
         }
       }
-      annotateFlowMultiSelects(node.segments);
+      annotateFlowMultiSelects(node.segments, null);
+      const insideLast = findLastFlowTextInSegments(node.segments);
+      if (insideLast) last = insideLast;
     }
   }
+  return last;
 }
 // Rebuild the full text after a flowchart node edit: the edited segment's
 // source range is replaced with the new string exactly as typed. Bracket or
@@ -1009,6 +1050,30 @@ function flowNodeLayout(node) {
     },
   };
 }
+const FLOW_ROW_GAP = 30;
+function flowRowsLayout(rows) {
+  const w = Math.max(...rows.map((r) => r.w));
+  const h = rows.reduce((a, r) => a + r.h, 0) + FLOW_ROW_GAP * (rows.length - 1);
+  const first = rows[0];
+  const lastRow = rows[rows.length - 1];
+  let lastOff = 0;
+  { let cy = 0; rows.forEach((r, idx) => { if (idx === rows.length - 1) lastOff = cy; cy += r.h + FLOW_ROW_GAP; }); }
+  return {
+    w, h,
+    inX: first.inX, inY: first.inY,
+    outX: lastRow.outX, outY: lastOff + lastRow.outY,
+    place(x, y, boxes, edges) {
+      let cy = y;
+      let prev = null;
+      for (const row of rows) {
+        row.place(x, cy, boxes, edges);
+        if (prev) edges.push({ x1: prev.x + prev.row.outX, y1: prev.y + prev.row.outY, x2: x + row.inX, y2: cy + row.inY });
+        prev = { row, x, y: cy };
+        cy += row.h + FLOW_ROW_GAP;
+      }
+    },
+  };
+}
 function layoutFlow(segments) {
   const segs = flowNonEmptySegments(segments);
   const boxes = [];
@@ -1018,12 +1083,25 @@ function layoutFlow(segments) {
     empty.place(0, 0, boxes, edges);
     return { width: empty.w, height: empty.h, boxes, edges };
   }
-  const top = flowSeqLayout(segs.map((s) => flowSeqLayout(s.map(flowNodeLayout))));
+  // Top-level segments are a sequence: a segment terminated by a paragraph
+  // delimiter (wrapAfter) ends the current row, and the following segments
+  // continue on a new row below, joined by a return arrow — so a long
+  // sequence wraps instead of stretching sideways forever.
+  const rows = [];
+  let rowItems = [];
+  for (const s of segs) {
+    rowItems.push(flowSeqLayout(s.map(flowNodeLayout)));
+    if (s.wrapAfter) { rows.push(rowItems); rowItems = []; }
+  }
+  if (rowItems.length > 0) rows.push(rowItems);
+  const top = rows.length > 1
+    ? flowRowsLayout(rows.map((items) => flowSeqLayout(items)))
+    : flowSeqLayout(rows[0]);
   top.place(0, 0, boxes, edges);
   return { width: top.w, height: top.h, boxes, edges };
 }
-function buildFlowchart(text, maps, breakSymbols) {
-  return layoutFlow(parseFlow(text, maps, flowDelimiterSet(breakSymbols, maps)));
+function buildFlowchart(text, maps, breakSymbols, paragraphSymbols) {
+  return layoutFlow(parseFlow(text, maps, flowDelimiterSet(breakSymbols, maps, paragraphSymbols), flowParaSet(paragraphSymbols, maps)));
 }
 
 // ===== App (standalone PWA port of the Space app) =====
@@ -1041,6 +1119,7 @@ const INDENT_KIND_OPTIONS = [
   { value: "fullwidth", label: "全角スペース" },
 ];
 const BREAK_SYMBOL_PRESETS = ["|", ",", ";", ".", "、", "。", "，", "．", "：", "・"];
+const PARA_SYMBOL_PRESETS = ["、", ".", ";", "．", "；"];
 const PLACEHOLDER = "ここにテキストを入力するか、ファイルを開いてください。\n例: 彼は(笑いながら)「明日は(必ず)来る」と言った。";
 
 const $ = (id) => document.getElementById(id);
@@ -1352,6 +1431,7 @@ function handleFormat() {
       indentUnit: indentUnitOf(settings),
       breakBeforeOpen: settings.breakBeforeOpen,
       breakSymbols: settings.breakSymbols,
+      paragraphSymbols: settings.paragraphSymbols,
       maps: currentMaps(),
     }),
     "整形しました"
@@ -1482,7 +1562,7 @@ function applyFlowTransform() {
 }
 
 function renderFlowchart() {
-  const chart = buildFlowchart(text, currentMaps(), settings.breakSymbols);
+  const chart = buildFlowchart(text, currentMaps(), settings.breakSymbols, settings.paragraphSymbols);
   const pad = 24;
   flowState.chart = chart;
   flowState.pad = pad;
@@ -1769,6 +1849,29 @@ function renderSettings() {
   }
   const input = $("breakSymbolsInput");
   if (document.activeElement !== input) input.value = settings.breakSymbols;
+
+  // Paragraph (wrap) symbol presets
+  const paraPresets = $("paraSymPresets");
+  paraPresets.innerHTML = "";
+  for (const sym of PARA_SYMBOL_PRESETS) {
+    const active = settings.paragraphSymbols.includes(sym);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-sym" + (active ? " active" : "");
+    btn.setAttribute("aria-pressed", active ? "true" : "false");
+    btn.setAttribute("aria-label", "区切り文字 " + sym + " を" + (active ? "解除" : "追加"));
+    btn.textContent = sym;
+    btn.addEventListener("click", () => {
+      const chars = [...settings.paragraphSymbols];
+      const idx = chars.indexOf(sym);
+      if (idx >= 0) chars.splice(idx, 1);
+      else chars.push(sym);
+      updateSettings({ ...settings, paragraphSymbols: chars.join("") });
+    });
+    paraPresets.appendChild(btn);
+  }
+  const paraInput = $("paragraphSymbolsInput");
+  if (document.activeElement !== paraInput) paraInput.value = settings.paragraphSymbols;
 }
 
 // ===== Wire up =====
@@ -1853,6 +1956,9 @@ $("btnPairsNone").addEventListener("click", () => {
 });
 $("breakSymbolsInput").addEventListener("input", (e) => {
   updateSettings({ ...settings, breakSymbols: e.target.value });
+});
+$("paragraphSymbolsInput").addEventListener("input", (e) => {
+  updateSettings({ ...settings, paragraphSymbols: e.target.value });
 });
 $("btnResetSettings").addEventListener("click", () => {
   updateSettings({ ...DEFAULT_SETTINGS, enabledPairs: [...ALL_PAIR_IDS] });
