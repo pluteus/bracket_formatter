@@ -116,6 +116,10 @@ button:disabled { opacity: 0.4; cursor: default; }
   fill: var(--dim); font-size: 10px;
   font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
 }
+.flow-title {
+  fill: var(--accent); font-size: 10px; font-weight: 700;
+  font-family: system-ui, -apple-system, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+}
 .flow-hint { padding: 6px 12px; font-size: 12px; color: var(--dim); background: var(--surface); border-top: 1px solid var(--border); }
 .flow-edge-weighted { cursor: pointer; }
 .flow-menu {
@@ -397,7 +401,7 @@ button:disabled { opacity: 0.4; cursor: default; }
       <svg id="flowSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="テキストから生成したフローチャート"></svg>
     </div>
   </div>
-  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。ノード・矢印・注釈を長押しするとサブメニューが開きます（ノードの削除／選択肢の追加／複数選択／折りたたみ、矢印の重み付け、注釈の個数・セパレータ変更）。ノード編集中に文字列を選択すると「選択肢を追加（括弧で分割）」も使えます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。設定の「区切り文字」（初期設定は読点・ピリオド・セミコロン）で区切られた次のノードは、次の行へ折り返して表示します。文字列の編集は、ノードを長押ししたメニューの「文字列を編集」から行います（タップでの直接編集はしません）。折りたたんだ括弧は「{…}」の形で表示され、長押しで展開できます。Wildcard文法の重み指定（5:: など）がある括弧では各分岐の矢印に選択確率を表示し、マルチセレクト指定（$$）がある場合は第一選択肢のノードに注釈を表示します。</p>
+  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。ノード・矢印・注釈を長押しするとサブメニューが開きます（ノードの削除／選択肢の追加／複数選択／折りたたみ、矢印の重み付け、注釈の個数・セパレータ変更）。ノード編集中に文字列を選択すると「選択肢を追加（括弧で分割）」も使えます。「#」を含む行はコメント行として扱われ、ノードの直前のコメント行はそのノードの題名として表示されます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。設定の「区切り文字」（初期設定は読点・ピリオド・セミコロン）で区切られた次のノードは、次の行へ折り返して表示します。文字列の編集は、ノードを長押ししたメニューの「文字列を編集」から行います（タップでの直接編集はしません）。折りたたんだ括弧は「{…}」の形で表示され、長押しで展開できます。Wildcard文法の重み指定（5:: など）がある括弧では各分岐の矢印に選択確率を表示し、マルチセレクト指定（$$）がある場合は第一選択肢のノードに注釈を表示します。</p>
 </div>
 
 <div id="settingsOverlay">
@@ -546,8 +550,62 @@ const ALL_MAPS = mapsForPairs(new Set(ALL_PAIR_IDS));
 function has(map, ch) {
 return ch!== "" && Object.prototype.hasOwnProperty.call(map, ch);
 }
+// ===== Comment lines =====
+// A line containing "#" is a comment line: it is excluded from bracket
+// analysis, formatting structure, flowchart nodes and random generation.
+// Masking replaces every comment-line character with a space (newlines and
+// length preserved), so all source offsets stay valid.
+function commentLineRanges(text) {
+  const ranges = [];
+  let start = 0;
+  for (let i = 0; i <= text.length; i++) {
+    if (i === text.length || text.charAt(i) === "\n") {
+      if (text.slice(start, i).includes("#")) ranges.push({ start, end: i });
+      start = i + 1;
+    }
+  }
+  return ranges;
+}
+function maskCommentLines(text) {
+  const ranges = commentLineRanges(text);
+  if (ranges.length === 0) return text;
+  const chars = text.split("");
+  for (const r of ranges) {
+    for (let i = r.start; i < r.end; i++) chars[i] = " ";
+  }
+  return chars.join("");
+}
+function commentContentOf(line) {
+  const at = line.indexOf("#");
+  return at === -1 ? "" : line.slice(at + 1).trim();
+}
+// The comment block (one or more consecutive comment lines) immediately
+// above the line a position starts on is that node's title. Only positions
+// at the start of their line (after indent) can carry a title.
+function commentBlockBefore(text, pos) {
+  const lineStart = text.lastIndexOf("\n", pos - 1) + 1;
+  if (text.slice(lineStart, pos).trim() !== "") return null;
+  if (lineStart === 0) return null;
+  let end = lineStart - 1; // newline ending the previous line
+  let blockEnd = end;
+  let blockStart = lineStart;
+  const titles = [];
+  let cursor = end;
+  while (cursor >= 0) {
+    const prevStart = text.lastIndexOf("\n", cursor - 1) + 1;
+    const line = text.slice(prevStart, cursor);
+    if (!line.includes("#")) break;
+    titles.unshift(commentContentOf(line));
+    blockStart = prevStart;
+    cursor = prevStart - 1;
+    if (prevStart === 0) break;
+  }
+  if (blockStart === lineStart) return null;
+  return { start: blockStart, end: blockEnd, title: titles.filter((t) => t !== "").join(" ") };
+}
 function analyzeBrackets(text, maps) {
 maps = maps || ALL_MAPS;
+text = maskCommentLines(text);
 const brackets = [];
 const byIndex = new Map();
 const errors = [];
@@ -595,6 +653,8 @@ return ch === " " || ch === "\t" || ch === "\n" || ch === "\r";
 function formatText(src, options) {
 const maps = options.maps?? ALL_MAPS;
 const indentUnit = options.indentUnit;
+const commentRanges = commentLineRanges(src);
+const commentRangeAt = (idx) => commentRanges.find((r) => idx >= r.start && idx < r.end) || null;
 const breakSet = new Set();
 for (const ch of options.breakSymbols) {
 if (!isCollapsibleWs(ch)) breakSet.add(ch);
@@ -620,6 +680,18 @@ for (let i = 0; i < src.length; i++) {
 const ch = src.charAt(i);
 if (isCollapsibleWs(ch)) {
 if (lineHasContent &&!pendingBreak &&!pendingPara) pendingSpace = true;
+continue;
+}
+const cr = commentRangeAt(i);
+if (cr) {
+// A comment line is copied verbatim (trimmed) onto its own line; it does
+// not change the indent depth and brackets inside it are ignored.
+if (lineHasContent) newline();
+else { pendingSpace = false; pendingBreak = false; pendingPara = false; }
+out += src.slice(cr.start, cr.end).trim();
+lineHasContent = true;
+pendingBreak = true;
+i = cr.end - 1;
 continue;
 }
 if (has(maps.openToClose, ch)) {
@@ -678,18 +750,24 @@ return out.replace(/\s+$/, "");
 }
 function flattenText(src) {
 const lines = src.split(/\r\n|\r|\n/);
-let out = "";
+const outLines = [];
+let cur = "";
+const flush = () => { if (cur!== "") { outLines.push(cur); cur = ""; } };
 for (const raw of lines) {
 const line = raw.replace(/^\s+/, "").replace(/\s+$/, "");
 if (line === "") continue;
-if (out!== "") {
-const prev = out.charAt(out.length - 1);
+// Comment lines stay on their own line: the newlines before and after a
+// comment line are the only ones flattening keeps.
+if (line.includes("#")) { flush(); outLines.push(line); continue; }
+if (cur!== "") {
+const prev = cur.charAt(cur.length - 1);
 const next = line.charAt(0);
-if (/[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next)) out += " ";
+if (/[A-Za-z0-9]/.test(prev) && /[A-Za-z0-9]/.test(next)) cur += " ";
 }
-out += line;
+cur += line;
 }
-return out;
+flush();
+return outLines.join("\n");
 }
 function lineColOf(text, index) {
 let line = 1;
@@ -771,6 +849,8 @@ function flowParaSet(paragraphSymbols, maps) {
 }
 function parseFlow(text, maps, delimSet, paraSet) {
   paraSet = paraSet || new Set();
+  const origText = text;
+  text = maskCommentLines(text);
   const state = { i: 0 };
   // Each text node records the source range [start, end) of its trimmed core
   // in the original text, so a flowchart node edit can be substituted back
@@ -851,7 +931,32 @@ function parseFlow(text, maps, delimSet, paraSet) {
   const topSegments = parseSeq(null).segments;
   annotateFlowMultiSelects(topSegments);
   annotateFlowContexts(topSegments, null);
+  annotateFlowTitles(topSegments, origText);
   return topSegments;
+}
+// Titles from comment lines: a comment block directly above a node gives
+// that node its title. A group's title goes on the group itself (shown on
+// its folded "{…}" box) and, while unfolded, on its first text node.
+function annotateFlowTitles(segments, origText) {
+  const collect = (segs, nodes) => {
+    for (const seg of segs) for (const n of seg) { nodes.push(n); if (n.kind === "group") collect(n.segments, nodes); }
+    return nodes;
+  };
+  const nodes = collect(segments, []);
+  for (const n of nodes) {
+    if (n.kind === "text") {
+      const block = commentBlockBefore(origText, n.start);
+      if (block && block.title !== "") n.title = block.title;
+    } else {
+      const block = commentBlockBefore(origText, n.openIndex);
+      if (block && block.title !== "") n.title = block.title;
+    }
+  }
+  for (const n of nodes) {
+    if (n.kind !== "group" || !n.title) continue;
+    const first = findFirstFlowTextInSegments(n.segments);
+    if (first && !first.title) first.title = n.title;
+  }
 }
 // Inside a bracket group, a segment left empty by a delimiter (e.g. the
 // trailing segment created by "選択肢を追加", or "{a||b}") is shown as an
@@ -1129,12 +1234,37 @@ function setFlowMultiSepText(src, group, value) {
   if (value === "") return replaceFlowSegment(src, multi.specEndPos, multi.optionsStart, "");
   return replaceFlowSegment(src, multi.specEndPos, multi.optionsStart, value + "$$");
 }
+// Add / edit / remove the comment (title) for the node at targetPos. The
+// comment block directly above is replaced as a whole; with no existing
+// block a "# title" line is inserted just before the node's line (or just
+// before the node itself when it sits mid-line). An empty title removes
+// the comment. Returns the new text plus the replaced range in the old
+// text, so callers can remap positions (e.g. fold state) by the delta.
+function commentEditResult(src, targetPos, title) {
+  const existing = commentBlockBefore(src, targetPos);
+  const t = (title || "").trim();
+  if (existing) {
+    if (t === "") {
+      let end = existing.end;
+      if (src.charAt(end) === "\n") end++;
+      return { next: replaceFlowSegment(src, existing.start, end, ""), start: existing.start, end };
+    }
+    return { next: replaceFlowSegment(src, existing.start, existing.end, "# " + t), start: existing.start, end: existing.end };
+  }
+  if (t === "") return { next: src, start: targetPos, end: targetPos };
+  const lineStart = src.lastIndexOf("\n", targetPos - 1) + 1;
+  if (src.slice(lineStart, targetPos).trim() === "") {
+    return { next: replaceFlowSegment(src, lineStart, lineStart, "# " + t + "\n"), start: lineStart, end: lineStart };
+  }
+  return { next: replaceFlowSegment(src, targetPos, targetPos, "\n# " + t + "\n"), start: targetPos, end: targetPos };
+}
 // Resolve the Wildcard grammar once with random choices: a choice group
 // picks one option (by weight), a multi-select group picks its count of
 // options (joined by its separator, in source order), and everything else —
 // including the source text between nodes — is kept as written.
 function generateRandomText(src, maps, breakSymbols, paragraphSymbols, rng) {
   rng = rng || Math.random;
+  src = maskCommentLines(src);
   const pSet = flowParaSet(paragraphSymbols, maps);
   const segments = parseFlow(src, maps, flowDelimiterSet(breakSymbols, maps, paragraphSymbols), pSet);
   // Source gaps inside a segment keep their line breaks, but the indent of
@@ -1204,7 +1334,7 @@ function generateRandomText(src, maps, breakSymbols, paragraphSymbols, rng) {
     if (node.kind === "text") return src.slice(node.start, node.end);
     return resolveGroup(node);
   }
-  return resolveSpan(segments).trim();
+  return resolveSpan(segments).replace(/\n{3,}/g, "\n\n").trim();
 }
 function flowNonEmptySegments(segments) {
   return segments.filter((s) => s.length > 0);
@@ -1219,13 +1349,19 @@ function makeFlowBox(label, kind, w, seg) {
   // A multi-select annotation is drawn as a small second line inside the
   // node's box, so an annotated box is taller (and at least wide enough
   // for the annotation text) while its arrow line stays at the main row.
+  // A comment title is drawn as a small line at the top of the box, above
+  // the label, shifting the main row down by the same amount.
   const annotation = seg && seg.annotation ? seg.annotation : null;
-  const bw = annotation ? Math.max(w, Math.min(360, annotation.length * 10 + 20)) : w;
-  const bh = annotation ? FLOW_NODE_H + 16 : FLOW_NODE_H;
+  const title = seg && seg.title ? seg.title : null;
+  let bw = annotation ? Math.max(w, Math.min(360, annotation.length * 10 + 20)) : w;
+  if (title) bw = Math.max(bw, Math.min(360, title.length * 11 + 20));
+  const titleH = title ? 15 : 0;
+  const bh = FLOW_NODE_H + (annotation ? 16 : 0) + titleH;
+  const midY = titleH + FLOW_NODE_H / 2;
   return {
-    w: bw, h: bh, inX: 0, inY: FLOW_NODE_H / 2, outX: bw, outY: FLOW_NODE_H / 2,
+    w: bw, h: bh, inX: 0, inY: midY, outX: bw, outY: midY,
     place(x, y, boxes) {
-      boxes.push({ x, y, w: bw, h: bh, label, kind, annotation, segStart: seg ? seg.start : null, segEnd: seg ? seg.end : null, node: seg || null });
+      boxes.push({ x, y, w: bw, h: bh, label, kind, annotation, title, segStart: seg ? seg.start : null, segEnd: seg ? seg.end : null, node: seg || null });
     },
   };
 }
@@ -1490,7 +1626,20 @@ function render() {
     };
     let html = "";
     let plain = "";
-    const flush = () => { if (plain !== "") { html += escapeHtml(plain); plain = ""; } };
+    let plainComment = null;
+    const commentIdx = new Uint8Array(text.length);
+    for (const r of commentLineRanges(text)) {
+      for (let k = r.start; k < r.end; k++) commentIdx[k] = 1;
+    }
+    const flush = () => {
+      if (plain !== "") {
+        html += plainComment
+          ? '<span style="color:#9aa3ad;font-style:italic">' + escapeHtml(plain) + "</span>"
+          : escapeHtml(plain);
+        plain = "";
+        plainComment = null;
+      }
+    };
     for (let i = 0; i < text.length; i++) {
       const fold = foldMap.get(i);
       if (fold) {
@@ -1503,6 +1652,9 @@ function render() {
       }
       const b = analysis.byIndex.get(i);
       if (b) { flush(); html += bracketSpan(b); continue; }
+      const ci = commentIdx[i] === 1;
+      if (plainComment === null) plainComment = ci;
+      else if (ci !== plainComment) { flush(); plainComment = ci; }
       plain += text.charAt(i);
     }
     flush();
@@ -1854,12 +2006,18 @@ function renderFlowchart() {
     if (label.length > maxChars) label = label.slice(0, maxChars - 1) + "…";
     const editable = b.kind === "text" && b.segStart != null;
     const foldedBox = b.kind === "folded";
+    let boxTitle = b.title || null;
+    if (boxTitle) {
+      const maxTitleChars = Math.max(2, Math.floor((b.w - 12) / 10));
+      if (boxTitle.length > maxTitleChars) boxTitle = boxTitle.slice(0, maxTitleChars - 1) + "…";
+    }
     s += '<g class="flow-node' + (editable ? " flow-node-editable" : "") + (foldedBox ? " flow-node-folded" : "") + '" data-box-idx="' + boxIdx + '"' +
       (editable ? ' data-seg-start="' + b.segStart + '" data-seg-end="' + b.segEnd + '" data-seg-label="' + escapeHtml(b.label).replace(/"/g, "&quot;") + '"' : "") +
       '><rect class="flow-box" x="' + (b.x + pad) + '" y="' + (b.y + pad) + '" width="' + b.w + '" height="' + b.h + '" rx="9"></rect>' +
       "<title>" + escapeHtml(foldedBox ? b.label + "（長押しで展開）" : editable ? b.label + "（長押しでメニュー）" : b.label) + "</title>" +
-      '<text class="flow-node-text" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + (b.annotation ? FLOW_NODE_H / 2 : b.h / 2)) + '" text-anchor="middle" dominant-baseline="central">' + escapeHtml(label) + "</text>" +
-      (b.annotation ? '<text class="flow-annotation" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + FLOW_NODE_H + 11) + '" text-anchor="middle">' + escapeHtml(b.annotation) + "</text>" : "") + "</g>";
+      (boxTitle ? '<text class="flow-title" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + 10) + '" text-anchor="middle">' + escapeHtml(boxTitle) + "</text>" : "") +
+      '<text class="flow-node-text" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + (boxTitle || b.annotation ? (boxTitle ? 15 : 0) + FLOW_NODE_H / 2 : b.h / 2)) + '" text-anchor="middle" dominant-baseline="central">' + escapeHtml(label) + "</text>" +
+      (b.annotation ? '<text class="flow-annotation" x="' + (b.x + pad + b.w / 2) + '" y="' + (b.y + pad + (boxTitle ? 15 : 0) + FLOW_NODE_H + 11) + '" text-anchor="middle">' + escapeHtml(b.annotation) + "</text>" : "") + "</g>";
   });
   svg.innerHTML = s;
   // Fit the whole chart in the viewport when it is smaller than the screen.
@@ -2104,6 +2262,34 @@ function showFlowMenu(clientX, clientY, title, build) {
   if (firstInput) { firstInput.focus(); firstInput.select(); }
 }
 
+function applyFlowActionKeepFolds(next, start, end, notice) {
+  closeFlowMenu();
+  if (next == null || next === text) { if (notice) flashNotice(notice); return; }
+  const delta = next.length - text.length;
+  historyStack = pushHistoryValue(historyStack, text);
+  redoStack = [];
+  foldedPairs = new Set([...foldedPairs].map((f) => (f >= end ? f + delta : f)));
+  text = next;
+  editor.value = next;
+  cursor = 0;
+  scheduleSave();
+  render();
+  renderFlowchart();
+  if (notice) flashNotice(notice);
+}
+
+function openCommentFlowMenu(targetPos, currentTitle, clientX, clientY) {
+  showFlowMenu(clientX, clientY, currentTitle ? "コメントを編集" : "コメントを追加", (addItem, addForm) => {
+    addForm("題名（空欄でコメントを削除）", currentTitle || "", (value) => {
+      const r = commentEditResult(text, targetPos, value);
+      if (r.next === text) { closeFlowMenu(); return null; }
+      applyFlowActionKeepFolds(r.next, r.start, r.end,
+        value.trim() === "" ? "コメントを削除しました" : "コメントを付けました");
+      return null;
+    });
+  });
+}
+
 function openNodeFlowMenu(box, clientX, clientY) {
   const node = box.node;
   if (!node || !node.menuCtx) return;
@@ -2112,6 +2298,9 @@ function openNodeFlowMenu(box, clientX, clientY) {
     addItem("文字列を編集", { onClick: () => {
       closeFlowMenu();
       startFlowNodeEdit(box);
+    }});
+    addItem(node.title ? "コメントを編集" : "コメントを追加", { onClick: () => {
+      openCommentFlowMenu(node.start, node.title || null, clientX, clientY);
     }});
     addItem("選択肢を追加", { onClick: () => {
       applyFlowAction(addFlowChoiceText(text, node, wrapPairForFlow()), "選択肢（空ノード）を追加しました");
@@ -2144,6 +2333,9 @@ function openFoldedFlowMenu(box, clientX, clientY) {
   const group = box.node;
   if (!group || group.kind !== "group") return;
   showFlowMenu(clientX, clientY, "折りたたみ中: " + box.label, (addItem) => {
+    addItem(group.title ? "コメントを編集" : "コメントを追加", { onClick: () => {
+      openCommentFlowMenu(group.openIndex, group.title || null, clientX, clientY);
+    }});
     addItem("選択肢を展開する", { onClick: () => {
       closeFlowMenu();
       const next = new Set(foldedPairs);
@@ -2422,6 +2614,96 @@ function renderSettings() {
   if (document.activeElement !== paraInput) paraInput.value = settings.paragraphSymbols;
 }
 
+// ===== Text editor long-press insert menu =====
+// A long press (or right-click) in the text editor opens an insert menu:
+// "括弧を挿入" wraps the selection in a chosen bracket pair (or inserts an
+// empty pair at the caret), and "区切り文字を挿入" inserts one of the
+// configured delimiter characters at the caret / over the selection.
+let editorMenuEl = null;
+let suppressEditorClick = false;
+
+function closeEditorMenu() {
+  if (editorMenuEl && editorMenuEl.parentNode) editorMenuEl.parentNode.removeChild(editorMenuEl);
+  editorMenuEl = null;
+}
+
+function applyEditorInsert(next, selStart, selEnd, notice) {
+  closeEditorMenu();
+  if (next === text) return;
+  historyStack = pushHistoryValue(historyStack, text);
+  redoStack = [];
+  foldedPairs = new Set();
+  text = next;
+  editor.value = next;
+  cursor = selStart;
+  scheduleSave();
+  render();
+  editor.focus();
+  editor.setSelectionRange(selStart, selEnd);
+  if (notice) flashNotice(notice);
+}
+
+function openEditorInsertMenu(clientX, clientY) {
+  const selStart = editor.selectionStart ?? text.length;
+  const selEnd = editor.selectionEnd ?? selStart;
+  const selected = text.slice(selStart, selEnd);
+  closeEditorMenu();
+  closeFlowMenu();
+  const menu = document.createElement("div");
+  menu.className = "flow-menu";
+  menu.setAttribute("role", "menu");
+  const h = document.createElement("h4");
+  h.textContent = selected !== "" ? "挿入メニュー（選択範囲）" : "挿入メニュー";
+  menu.appendChild(h);
+  const addHead = (label) => {
+    const p = document.createElement("h4");
+    p.textContent = label;
+    p.style.marginTop = "10px";
+    menu.appendChild(p);
+  };
+  const addItem = (label, onClick) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = label;
+    btn.addEventListener("click", onClick);
+    menu.appendChild(btn);
+  };
+  addHead("括弧を挿入");
+  for (const pair of BRACKET_PAIRS.filter((p) => settings.enabledPairs.includes(p.id))) {
+    addItem(pair.open + " " + pair.close + "（" + pair.name + "・" + pair.width + "）", () => {
+      const next = text.slice(0, selStart) + pair.open + selected + pair.close + text.slice(selEnd);
+      if (selected !== "") {
+        applyEditorInsert(next, selStart + pair.open.length + selected.length + pair.close.length, selStart + pair.open.length + selected.length + pair.close.length, "括弧で囲みました");
+      } else {
+        applyEditorInsert(next, selStart + pair.open.length, selStart + pair.open.length, "括弧を挿入しました");
+      }
+    });
+  }
+  addHead("区切り文字を挿入");
+  const delimChars = [];
+  for (const ch of settings.breakSymbols + settings.paragraphSymbols + "|") {
+    if (!delimChars.includes(ch) && !/\s/.test(ch)) delimChars.push(ch);
+  }
+  for (const ch of delimChars) {
+    addItem(ch, () => {
+      const next = text.slice(0, selStart) + ch + text.slice(selEnd);
+      applyEditorInsert(next, selStart + ch.length, selStart + ch.length, "区切り文字を挿入しました");
+    });
+  }
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "キャンセル";
+  cancel.addEventListener("click", closeEditorMenu);
+  menu.appendChild(cancel);
+  document.body.appendChild(menu);
+  const mw = menu.offsetWidth;
+  const mh = menu.offsetHeight;
+  menu.style.left = Math.max(8, Math.min(clientX, window.innerWidth - mw - 8)) + "px";
+  menu.style.top = Math.max(8, Math.min(clientY, window.innerHeight - mh - 8)) + "px";
+  editorMenuEl = menu;
+  suppressEditorClick = true;
+}
+
 // ===== Wire up =====
 editor.addEventListener("input", () => {
   foldedPairs = new Set();
@@ -2432,8 +2714,34 @@ editor.addEventListener("input", () => {
   render();
 });
 editor.addEventListener("click", () => {
+  if (suppressEditorClick) { suppressEditorClick = false; return; }
   const idx = bracketIndexAtCursor(text, editor.selectionStart ?? cursor, currentMaps());
   if (idx != null) toggleFoldAt(idx);
+});
+editor.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  openEditorInsertMenu(e.clientX, e.clientY);
+});
+let editorLongTimer = null;
+let editorDownPos = null;
+editor.addEventListener("pointerdown", (e) => {
+  editorDownPos = { x: e.clientX, y: e.clientY };
+  if (editorLongTimer) clearTimeout(editorLongTimer);
+  const lx = e.clientX;
+  const ly = e.clientY;
+  editorLongTimer = setTimeout(() => { openEditorInsertMenu(lx, ly); }, 650);
+});
+editor.addEventListener("pointermove", (e) => {
+  if (editorDownPos && Math.hypot(e.clientX - editorDownPos.x, e.clientY - editorDownPos.y) > 10 && editorLongTimer) {
+    clearTimeout(editorLongTimer);
+    editorLongTimer = null;
+  }
+});
+editor.addEventListener("pointerup", () => {
+  if (editorLongTimer) { clearTimeout(editorLongTimer); editorLongTimer = null; }
+});
+document.addEventListener("pointerdown", (e) => {
+  if (editorMenuEl && !(e.target && e.target.closest && e.target.closest(".flow-menu"))) closeEditorMenu();
 });
 backdropPre.addEventListener("click", (e) => {
   const ph = e.target.closest("[data-fold-open]");
