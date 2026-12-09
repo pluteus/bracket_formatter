@@ -323,6 +323,8 @@ button:disabled { opacity: 0.4; cursor: default; }
   background: transparent; color: var(--text); padding: 8px 12px; font-size: 14px;
 }
 .help-body p { margin: 0 0 10px; font-size: 14px; line-height: 1.7; }
+.help-body h3 { margin: 20px 0 6px; font-size: 15px; line-height: 1.4; }
+.help-body h3:first-child { margin-top: 0; }
 .reset-section { border-top: 1px solid var(--border); padding-top: 16px; }
 .hidden { display: none !important; }
 </style>
@@ -394,10 +396,6 @@ button:disabled { opacity: 0.4; cursor: default; }
   <div id="checkPanel" class="panel hidden"></div>
 </div>
 
-<div class="summary">
-  <div class="summary-inner" id="summaryText"></div>
-</div>
-
 <div id="flowOverlay" role="dialog" aria-modal="true" aria-label="フローチャート表示">
   <div class="flow-head">
     <h2>フローチャート</h2>
@@ -417,7 +415,7 @@ button:disabled { opacity: 0.4; cursor: default; }
       <svg id="flowSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="テキストから生成したフローチャート"></svg>
     </div>
   </div>
-  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。ノード・矢印・注釈を長押しするとサブメニューが開きます（ノードの削除／選択肢の追加／複数選択／折りたたみ、矢印の重み付け、注釈の個数・セパレータ変更）。ノード編集中に文字列を選択すると「選択肢を追加（括弧で分割）」も使えます。「#」を含む行はコメント行として扱われ、ノードの直前のコメント行はそのノードの題名として表示されます。括弧の中に区切り記号があると分岐し、閉じ括弧の位置で合流します（括弧と区切り記号自体は表示しません）。設定の「区切り文字」（初期設定は読点・ピリオド・セミコロン）で区切られた次のノードは、次の行へ折り返して表示します。文字列の編集は、ノードを長押ししたメニューの「文字列を編集」から行います（タップでの直接編集はしません）。折りたたんだ括弧は「{…}」の形で表示され、長押しで展開できます。Wildcard文法の重み指定（5:: など）がある括弧では各分岐の矢印に選択確率を表示し、マルチセレクト指定（$$）がある場合は第一選択肢のノードに注釈を表示します。</p>
+  <p class="flow-hint">ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。ノード・矢印・注釈は長押しでメニューが開きます。詳しい見方や操作はヘルプを見てください。</p>
 </div>
 
 <div id="helpOverlay">
@@ -427,12 +425,21 @@ button:disabled { opacity: 0.4; cursor: default; }
       <button type="button" id="btnCloseHelp" class="btn-close" aria-label="ヘルプを閉じる">✕</button>
     </div>
     <div class="help-body">
-      <p><strong>整形</strong>：括弧の入れ子に合わせて改行とインデントを付けます。<strong>短縮化</strong>：改行とインデントを取り除いて戻します（コメント行の前後の改行だけ残ります）。</p>
-      <p><strong>括弧／区切り記号ボタン</strong>：キャレット位置の文脈から推定した括弧と区切り文字を挿入します。範囲選択中は、括弧は選択範囲を囲み、区切り記号は範囲の前後に入ります。</p>
-      <p><strong>コメント行</strong>：「#」を含む行はコメントとして扱われ、括弧チェック・整形の構造・フローチャート・ランダム生成の対象外になります。ノードの直前のコメント行は、そのノードの題名としてフローチャートに表示されます。</p>
-      <p><strong>折りたたみ</strong>：エディタで括弧をクリックすると中身を折りたたみ／展開できます（表示だけの切り替えで、テキスト自体は変わりません）。</p>
-      <p><strong>フローチャート</strong>：括弧と区切り記号で分割したノードが矢印でつながり、括弧内は分岐して閉じ括弧で合流します。ノードを長押しするとメニュー（編集／コメント／削除／選択肢の追加／複数選択／折りたたみ）が開きます。Wildcard文法（重み n::、複数選択 $$）にも対応します。</p>
-      <p>テキストと設定は自動保存されます。インデント方式や括弧の定義は「設定」から変更できます。</p>
+      <h3>括弧の対応と折りたたみ</h3>
+      <p>対応する括弧：<span id="helpEnabledBrackets"></span>。括弧にカーソルを置くと対応先が強調され、色は入れ子の深さごとに変わります。括弧をクリックすると括弧内を折りたたみ／展開できます（表示だけの切り替えで、テキスト自体は変わりません）。折りたたみ状態はフローチャートと共有されます。</p>
+      <h3>整形と短縮化</h3>
+      <p><strong>整形</strong>は括弧の入れ子に合わせて改行とインデントを付けます。<strong>短縮化</strong>は改行とインデントを取り除いて戻します（コメント行の前後の改行だけ残ります）。「改行する記号」の直後では1回、「区切り文字」の直後では2回改行します。</p>
+      <h3>ツールバーの挿入ボタン</h3>
+      <p><strong>括弧／区切り記号ボタン</strong>は、テキストエディタ側のキャレット位置または選択範囲の文脈から推定した文字を挿入します。範囲選択中は、括弧は選択範囲を囲み、区切り記号は範囲の前後に入ります。フローチャートの文字列編集でも同じボタンが使え、推定はエディタ側のキャレット／選択範囲を元に行います。そのほかのアイコンから、ファイルを開く／保存、コピー、貼り付け、アンドゥ／リドゥができます。</p>
+      <h3>フローチャート</h3>
+      <p>括弧と区切り記号で分割したノードが左から右へ矢印でつながります（括弧と区切り記号自体は表示しません）。括弧の中で区切られた部分は分岐して、閉じ括弧の位置で合流します。「区切り文字」で区切られた次のノードは次の行へ折り返し、改行の接続は直角のクランク状になります。</p>
+      <p>ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。ノード・矢印・注釈を長押しするとメニューが開きます。文字列の編集は、ノードを長押ししたメニューの「文字列を編集」から行います（タップでの直接編集はしません）。編集中に文字列を選択すると「選択肢を追加（括弧で分割）」も使えます。折りたたんだ括弧は「{…}」の形で表示され、長押しで展開できます。確定すると、エディタのテキストにも反映されます。</p>
+      <h3>ランダム生成（Wildcard文法）</h3>
+      <p>重み指定（例：5::）がある括弧では、各分岐の矢印に選択確率を表示し、抽選もその重みで行います。複数選択指定（例：{2$$apple|banana}）がある場合は、第一選択肢のノードに注釈を表示し、指定した個数を選択して接続します。生成結果では、改行する記号は改行、区切り文字は空行として反映されます。</p>
+      <h3>コメント（題名）</h3>
+      <p>「#」を含む行はコメント行として扱われ、括弧チェック・整形の構造・フローチャート・ランダム生成の対象外になります。ノードの直前のコメント行は、そのノードの題名としてフローチャートに表示されます。題名は、ノードや折りたたんだ括弧を長押ししたメニューの「コメントを追加／編集」からも付けられます。</p>
+      <h3>設定と保存</h3>
+      <p>テキストと設定は自動保存されます。インデントの方式、開き括弧の前での改行、括弧の定義、改行する記号と区切り文字は「設定」から変更できます。</p>
     </div>
   </div>
 </div>
@@ -1391,7 +1398,7 @@ function makeFlowBox(label, kind, w, seg) {
   const bh = FLOW_NODE_H + (annotation ? 16 : 0) + titleH;
   const midY = titleH + FLOW_NODE_H / 2;
   return {
-    w: bw, h: bh, inX: 0, inY: midY, outX: bw, outY: midY,
+    w: bw, h: bh, inX: 0, inY: midY, outX: bw, outY: midY, inVirtual: false, outVirtual: false,
     place(x, y, boxes) {
       boxes.push({ x, y, w: bw, h: bh, label, kind, annotation, title, segStart: seg ? seg.start : null, segEnd: seg ? seg.end : null, node: seg || null });
     },
@@ -1410,13 +1417,18 @@ function flowSeqLayout(items) {
     w, h,
     inX: firstOff + first.inX, inY: (h - first.h) / 2 + first.inY,
     outX: lastOff + last.outX, outY: (h - last.h) / 2 + last.outY,
+    inVirtual: !!first.inVirtual, outVirtual: !!last.outVirtual,
     place(x, y, boxes, edges) {
       let cx = x;
       let prev = null;
       for (const it of items) {
         const iy = y + (h - it.h) / 2;
         it.place(cx, iy, boxes, edges);
-        if (prev) edges.push({ x1: prev.x + prev.it.outX, y1: prev.y + prev.it.outY, x2: cx + it.inX, y2: iy + it.inY });
+        // A connection touching a virtual fork/merge point is a plain trunk
+        // line (no arrowhead): the only arrowheads at a branch are the fork
+        // arms into each branch node, and at a merge the arms out of each
+        // branch node — so a 2-way branch/merge shows exactly 2 arrows.
+        if (prev) edges.push({ x1: prev.x + prev.it.outX, y1: prev.y + prev.it.outY, x2: cx + it.inX, y2: iy + it.inY, arrow: !(prev.it.outVirtual || it.inVirtual) });
         prev = { it, x: cx, y: iy };
         cx += it.w + FLOW_SEQ_GAP;
       }
@@ -1471,7 +1483,7 @@ function flowNodeLayout(node, foldedOpens) {
   const h = Math.max(inner.h, FLOW_NODE_H);
   const midY = h / 2;
   return {
-    w, h, inX: 0, inY: midY, outX: w, outY: midY,
+    w, h, inX: 0, inY: midY, outX: w, outY: midY, inVirtual: true, outVirtual: true,
     place(x, y, boxes, edges) {
       const ix = x + FLOW_FORK_W;
       const iy = y + (h - inner.h) / 2;
@@ -1488,8 +1500,16 @@ function flowNodeLayout(node, foldedOpens) {
   };
 }
 const FLOW_ROW_GAP = 30;
+// The return (wrap) connection is drawn as a right-angle crank: out of the
+// row's last node to the right, down, left along the middle of the inter-row
+// gap, down through a left gutter, then right into the next row's first
+// node. The rows are shifted right to leave that gutter, and the layout is
+// widened on the right for the crank's vertical run.
+const FLOW_RETURN_LEFT = 22;
+const FLOW_RETURN_RIGHT = 24;
 function flowRowsLayout(rows) {
-  const w = Math.max(...rows.map((r) => r.w));
+  const maxRowW = Math.max(...rows.map((r) => r.w));
+  const w = FLOW_RETURN_LEFT + maxRowW + FLOW_RETURN_RIGHT;
   const h = rows.reduce((a, r) => a + r.h, 0) + FLOW_ROW_GAP * (rows.length - 1);
   const first = rows[0];
   const lastRow = rows[rows.length - 1];
@@ -1497,15 +1517,30 @@ function flowRowsLayout(rows) {
   { let cy = 0; rows.forEach((r, idx) => { if (idx === rows.length - 1) lastOff = cy; cy += r.h + FLOW_ROW_GAP; }); }
   return {
     w, h,
-    inX: first.inX, inY: first.inY,
-    outX: lastRow.outX, outY: lastOff + lastRow.outY,
+    inX: FLOW_RETURN_LEFT + first.inX, inY: first.inY,
+    outX: FLOW_RETURN_LEFT + lastRow.outX, outY: lastOff + lastRow.outY,
+    inVirtual: !!first.inVirtual, outVirtual: !!lastRow.outVirtual,
     place(x, y, boxes, edges) {
+      const rowX = x + FLOW_RETURN_LEFT;
+      const rightX = x + FLOW_RETURN_LEFT + maxRowW + FLOW_RETURN_RIGHT / 2;
+      const leftX = x + FLOW_RETURN_LEFT - 12;
       let cy = y;
       let prev = null;
       for (const row of rows) {
-        row.place(x, cy, boxes, edges);
-        if (prev) edges.push({ x1: prev.x + prev.row.outX, y1: prev.y + prev.row.outY, x2: x + row.inX, y2: cy + row.inY });
-        prev = { row, x, y: cy };
+        row.place(rowX, cy, boxes, edges);
+        if (prev) {
+          const sx = prev.x + prev.row.outX;
+          const sy = prev.y + prev.row.outY;
+          const tx = rowX + row.inX;
+          const ty = cy + row.inY;
+          const midY = (prev.y + prev.row.h + cy) / 2;
+          edges.push({
+            x1: sx, y1: sy, x2: tx, y2: ty,
+            points: [[sx, sy], [rightX, sy], [rightX, midY], [leftX, midY], [leftX, ty], [tx, ty]],
+            arrow: !(prev.row.outVirtual || row.inVirtual),
+          });
+        }
+        prev = { row, x: rowX, y: cy };
         cy += row.h + FLOW_ROW_GAP;
       }
     },
@@ -1802,11 +1837,12 @@ function render() {
     }
   }
 
-  // Settings summary
+  // The enabled-bracket list now lives in the Help dialog (the bottom
+  // summary block on the main page was removed and its text merged there).
   const enabledSummary = BRACKET_PAIRS.filter((p) => settings.enabledPairs.includes(p.id))
     .map((p) => p.open + p.close).join(" ");
-  $("summaryText").textContent = "対応する括弧: " + (enabledSummary || "（なし）") +
-    "。括弧にカーソルを置くと対応先が強調されます。色は入れ子の深さごとに変わります。括弧をクリックすると括弧内を折りたたみ／展開できます（表示だけの切り替えで、テキスト自体は変わりません）。ツールバーのアイコンからファイルを開く／保存、コピー、貼り付け、アンドゥ／リドゥができます。フローチャート表示では、括弧と改行する記号で分割したノードが左から右へ矢印でつながり、括弧の中で区切られた部分は分岐して閉じ括弧で合流します。インデントの方式・改行ルール・括弧の定義は「設定」から変更できます。テキストと設定は自動保存されます。";
+  const helpBrackets = $("helpEnabledBrackets");
+  if (helpBrackets) helpBrackets.textContent = enabledSummary || "（なし）";
 }
 
 function renderSaved() {
@@ -2032,7 +2068,13 @@ function renderFlowchart() {
   svg.setAttribute("viewBox", "0 0 " + (chart.width + pad * 2) + " " + (chart.height + pad * 2));
   let s = '<defs><marker id="flowArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--dim)"></path></marker></defs>';
   chart.edges.forEach((e, edgeIdx) => {
-    s += '<line class="flow-edge' + (e.segRef ? " flow-edge-weighted" : "") + '" data-edge-idx="' + edgeIdx + '" x1="' + (e.x1 + pad) + '" y1="' + (e.y1 + pad) + '" x2="' + (e.x2 + pad) + '" y2="' + (e.y2 + pad) + '" marker-end="url(#flowArrow)"></line>';
+    const cls = "flow-edge" + (e.segRef ? " flow-edge-weighted" : "");
+    const marker = e.arrow === false ? "" : ' marker-end="url(#flowArrow)"';
+    if (e.points) {
+      s += '<polyline class="' + cls + '" data-edge-idx="' + edgeIdx + '" points="' + e.points.map((p) => (p[0] + pad) + "," + (p[1] + pad)).join(" ") + '"' + marker + "></polyline>";
+    } else {
+      s += '<line class="' + cls + '" data-edge-idx="' + edgeIdx + '" x1="' + (e.x1 + pad) + '" y1="' + (e.y1 + pad) + '" x2="' + (e.x2 + pad) + '" y2="' + (e.y2 + pad) + '"' + marker + "></line>";
+    }
     if (e.label) {
       s += '<text class="flow-edge-label" data-edge-idx="' + edgeIdx + '" x="' + ((e.x1 + e.x2) / 2 + pad) + '" y="' + ((e.y1 + e.y2) / 2 + pad - 6) + '" text-anchor="middle">' + escapeHtml(e.label) + "</text>";
     }
