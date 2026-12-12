@@ -30,6 +30,17 @@
     --accent: #2dd4bf;
   }
 }
+/* Explicit theme from Settings (UI tab) wins over the OS preference. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f5f0; --surface: #ffffff; --text: #1c1c1e;
+  --dim: #6b7280; --border: #e5e0d5; --accent: #0f766e;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #131518; --surface: #1d2025; --text: #f0f0f0;
+  --dim: #9ca3af; --border: #2e3238; --accent: #2dd4bf;
+}
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
@@ -125,6 +136,16 @@ button:disabled { opacity: 0.4; cursor: default; }
 }
 .flow-hint { padding: 6px 12px; font-size: 12px; color: var(--dim); background: var(--surface); border-top: 1px solid var(--border); }
 .flow-edge-weighted { cursor: pointer; }
+.flow-edge-disabled { stroke: #9aa3ad; opacity: 0.55; }
+.flow-edge-label-disabled { fill: #9aa3ad; }
+.flow-node-disabled .flow-box { stroke: var(--dim); opacity: 0.55; }
+.flow-node-disabled .flow-node-text, .flow-node-disabled .flow-title, .flow-node-disabled .flow-annotation { fill: var(--dim); }
+.settings-tabs { display: flex; gap: 8px; padding: 12px 16px 0; }
+.btn-tab {
+  flex: 1; min-height: 40px; border-radius: var(--radius);
+  border: 1px solid var(--border); background: transparent; color: var(--text); font-weight: 700;
+}
+.btn-tab.active { background: #0f766e; color: #fff; border-color: #0f766e; }
 .flow-menu {
   position: fixed; z-index: 40; min-width: 200px; max-width: 86vw;
   border-radius: 12px; border: 1px solid var(--border); background: var(--surface);
@@ -435,11 +456,11 @@ button:disabled { opacity: 0.4; cursor: default; }
       <p>括弧と区切り記号で分割したノードが左から右へ矢印でつながります（括弧と区切り記号自体は表示しません）。括弧の中で区切られた部分は分岐して、閉じ括弧の位置で合流します。「区切り文字」で区切られた次のノードは次の行へ折り返し、改行の接続は直角のクランク状になります。</p>
       <p>ドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。ノード・矢印・注釈を長押しするとメニューが開きます。文字列の編集は、ノードを長押ししたメニューの「文字列を編集」から行います（タップでの直接編集はしません）。編集中に文字列を選択すると「選択肢を追加（括弧で分割）」も使えます。折りたたんだ括弧は「{…}」の形で表示され、長押しで展開できます。確定すると、エディタのテキストにも反映されます。</p>
       <h3>ランダム生成（Wildcard文法）</h3>
-      <p>重み指定（例：5::）がある括弧では、各分岐の矢印に選択確率を表示し、抽選もその重みで行います。複数選択指定（例：{2$$apple|banana}）がある場合は、第一選択肢のノードに注釈を表示し、指定した個数を選択して接続します。生成結果では、改行する記号は改行、区切り文字は空行として反映されます。</p>
+      <p>重み指定（例：5::）がある括弧では、各分岐の矢印に選択確率を表示し、抽選もその重みで行います。複数選択指定（例：{2$$apple|banana}）がある場合は、第一選択肢のノードに注釈を表示し、指定した個数を選択して接続します。重みを0にした選択肢は無効になり、ノードは灰色、エディタでは区切り文字1文字を含めて取消し線で表示され、範囲選択コピーと抽選から除外されます。生成は短縮化した本文をもとに行い、結果では改行する記号は改行、区切り文字は空行として反映されます。</p>
       <h3>コメント（題名）</h3>
       <p>「#」を含む行はコメント行として扱われ、括弧チェック・整形の構造・フローチャート・ランダム生成の対象外になります。ノードの直前のコメント行は、そのノードの題名としてフローチャートに表示されます。題名は、ノードや折りたたんだ括弧を長押ししたメニューの「コメントを追加／編集」からも付けられます。</p>
       <h3>設定と保存</h3>
-      <p>テキストと設定は自動保存されます。インデントの方式、開き括弧の前での改行、括弧の定義、改行する記号と区切り文字は「設定」から変更できます。</p>
+      <p>テキストと設定は自動保存されます。インデントの方式、開き括弧の前での改行、括弧の定義、改行する記号と区切り文字は「設定」の標準タブから、テーマ（ライト／ダーク）とフローチャートの接続（直線／スプライン曲線）はUIタブから変更できます。</p>
     </div>
   </div>
 </div>
@@ -449,7 +470,12 @@ button:disabled { opacity: 0.4; cursor: default; }
       <h2>設定</h2>
       <button type="button" id="btnCloseSettings" class="btn-close" aria-label="設定を閉じる">✕</button>
     </div>
+    <div class="settings-tabs" role="tablist" aria-label="設定タブ">
+      <button type="button" id="btnTabStandard" class="btn-tab active" role="tab" aria-selected="true">標準</button>
+      <button type="button" id="btnTabUi" class="btn-tab" role="tab" aria-selected="false">UI</button>
+    </div>
     <div class="settings-body">
+      <div id="settingsTabStandard">
       <section>
         <h3>インデントの方式</h3>
         <div class="radio-row" role="radiogroup" aria-label="インデントの方式" id="indentKindRow"></div>
@@ -504,6 +530,19 @@ button:disabled { opacity: 0.4; cursor: default; }
         <p class="section-note">空白は無視されます。初期設定は読点・ピリオド・セミコロンです。</p>
       </section>
 
+      </div>
+      <div id="settingsTabUi" class="hidden">
+      <section>
+        <h3>テーマ</h3>
+        <div class="radio-row" role="radiogroup" aria-label="テーマ" id="themeRow"></div>
+        <p class="section-note">画面全体（エディタ・フローチャート・設定）の明暗を切り替えます。</p>
+      </section>
+      <section>
+        <h3>接続（フローチャートの矢印）</h3>
+        <div class="radio-row" role="radiogroup" aria-label="接続" id="connectionRow"></div>
+        <p class="section-note">フローチャートのノード同士のつなぎ方です。改行の接続は、スプライン曲線では角を丸めた曲線になります。</p>
+      </section>
+      </div>
       <section class="reset-section">
         <button type="button" class="btn-pill" id="btnResetSettings">設定を初期状態に戻す</button>
         <p class="section-note">設定は自動保存され、次回開いたときも引き継がれます。</p>
@@ -540,6 +579,8 @@ breakBeforeOpen: false,
 enabledPairs: [...ALL_PAIR_IDS],
 breakSymbols: "。,，|｜：・",
 paragraphSymbols: "、.;；．",
+theme: null, // null = not chosen yet; resolved from the OS preference on load
+connection: "straight", // "straight" | "spline"
 };
 function indentUnitOf(settings) {
 if (settings.indentKind === "tab") return "\t";
@@ -573,7 +614,9 @@ const isLegacy = !("paragraphSymbols" in r);
 let breakSymbols = typeof r.breakSymbols === "string"? r.breakSymbols.slice(0, 64): DEFAULT_SETTINGS.breakSymbols;
 if (isLegacy && breakSymbols === "") breakSymbols = DEFAULT_SETTINGS.breakSymbols;
 const paragraphSymbols = typeof r.paragraphSymbols === "string"? r.paragraphSymbols.slice(0, 64): DEFAULT_SETTINGS.paragraphSymbols;
-return { indentKind, spaceCount, breakBeforeOpen, enabledPairs, breakSymbols, paragraphSymbols};
+const theme = r.theme === "light" || r.theme === "dark"? r.theme: null;
+const connection = r.connection === "spline"? "spline": "straight";
+return { indentKind, spaceCount, breakBeforeOpen, enabledPairs, breakSymbols, paragraphSymbols, theme, connection};
 }
 function mapsForPairs(pairIds) {
 const openToClose = {};
@@ -1101,12 +1144,84 @@ function processFlowGroup(group, src) {
     relabelFlowTextNode(node, src);
     if (node.label === "") seg.splice(seg.indexOf(node), 1);
   }
+  // Weight 0 disables the option: greyed in the flowchart, struck through
+  // in the editor, and excluded from copying and random selection.
+  const markDisabled = (nodes) => {
+    for (const n of nodes) {
+      n.disabled = true;
+      if (n.kind === "group") for (const s of n.segments) markDisabled(s);
+    }
+  };
+  for (const seg of group.segments) {
+    if (seg.hasWeight && seg.weight === 0) {
+      seg.disabled = true;
+      markDisabled(seg);
+    }
+  }
   if (anyWeight) {
     group.hasWeights = true;
     const live = group.segments.filter((s) => s.length > 0);
-    const total = live.reduce((a, s) => a + (s.weight || 1), 0);
-    if (total > 0) for (const s of live) s.percent = (s.weight || 1) / total * 100;
+    const total = live.reduce((a, s) => a + s.weight, 0);
+    for (const s of live) s.percent = total > 0 ? s.weight / total * 100 : 0;
   }
+}
+// Source ranges of weight-0 options, each including one adjacent delimiter
+// character: the following delimiter when there is a next option, otherwise
+// the preceding one. Used for the editor strikethrough and for excluding
+// these ranges from range-selection copies. Ranges are merged and sorted.
+function zeroWeightRanges(src, maps, breakSymbols, paragraphSymbols) {
+  if (!/0+(?:\.0+)?::/.test(src)) return [];
+  const segments = parseFlow(src, maps, flowDelimiterSet(breakSymbols, maps, paragraphSymbols), flowParaSet(paragraphSymbols, maps));
+  const ranges = [];
+  const segEnd = (seg) => Math.max(flowSegmentSpan(seg)[1], seg.prefixEnd || 0);
+  const walk = (segs) => {
+    for (const seg of segs) {
+      for (const n of seg) {
+        if (n.kind !== "group") continue;
+        // Maximal runs of weight-0 options share one range, so removing
+        // every range leaves a valid option list (no dangling delimiter).
+        const gs = n.segments;
+        let i = 0;
+        while (i < gs.length) {
+          if (!(gs[i].hasWeight && gs[i].weight === 0 && gs[i].prefixStart != null)) { i++; continue; }
+          let j = i;
+          while (j + 1 < gs.length && gs[j + 1].hasWeight && gs[j + 1].weight === 0 && gs[j + 1].prefixStart != null) j++;
+          let start = gs[i].prefixStart;
+          let end = segEnd(gs[j]);
+          const next = gs[j + 1];
+          if (next && next.delimPos != null) end = next.delimPos + 1;
+          else if (gs[i].delimPos != null) start = gs[i].delimPos;
+          ranges.push([start, end]);
+          i = j + 1;
+        }
+        walk(gs);
+      }
+    }
+  };
+  walk(segments);
+  ranges.sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const r of ranges) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+    else merged.push([r[0], r[1]]);
+  }
+  return merged;
+}
+// Remove the parts of [start, end) covered by ranges from src, returning
+// the remaining text (for range-selection copies without weight-0 options).
+function excludeRangesFromText(src, start, end, ranges) {
+  let out = "";
+  let cur = start;
+  for (const [rs, re] of ranges) {
+    if (re <= cur) continue;
+    if (rs >= end) break;
+    if (rs > cur) out += src.slice(cur, Math.min(rs, end));
+    cur = Math.max(cur, re);
+    if (cur >= end) break;
+  }
+  if (cur < end) out += src.slice(cur, end);
+  return out;
 }
 // Percent label format: integers without decimals ("40%"), otherwise one
 // decimal place ("33.3%", "29.4%").
@@ -1345,13 +1460,15 @@ function generateRandomText(src, maps, breakSymbols, paragraphSymbols, rng) {
     return out;
   }
   function pickWeighted(live) {
-    const total = live.reduce((a, s) => a + (s.weight || 1), 0);
+    const total = live.reduce((a, s) => a + s.weight, 0);
     let r = rng() * total;
-    for (const s of live) { r -= (s.weight || 1); if (r < 0) return s; }
+    for (const s of live) { r -= s.weight; if (r < 0) return s; }
     return live[live.length - 1];
   }
   function resolveGroup(g) {
-    const live = g.segments.filter((s) => s.length > 0);
+    // Weight-0 options are excluded from random selection (choice and
+    // multi-select alike); a group with only weight-0 options resolves empty.
+    const live = g.segments.filter((s) => s.length > 0 && !s.disabled);
     if (live.length === 0) return "";
     if (g.multi) {
       let k = g.multi.exact !== null && g.multi.exact !== undefined
@@ -1400,7 +1517,7 @@ function makeFlowBox(label, kind, w, seg) {
   return {
     w: bw, h: bh, inX: 0, inY: midY, outX: bw, outY: midY, inVirtual: false, outVirtual: false,
     place(x, y, boxes) {
-      boxes.push({ x, y, w: bw, h: bh, label, kind, annotation, title, segStart: seg ? seg.start : null, segEnd: seg ? seg.end : null, node: seg || null });
+      boxes.push({ x, y, w: bw, h: bh, label, kind, annotation, title, disabled: !!(seg && seg.disabled), segStart: seg ? seg.start : null, segEnd: seg ? seg.end : null, node: seg || null });
     },
   };
 }
@@ -1493,8 +1610,9 @@ function flowNodeLayout(node, foldedOpens) {
       const mergeX = x + w;
       const mergeY = y + midY;
       for (const o of inner.offsets(ix, iy)) {
-        edges.push({ x1: forkX, y1: forkY, x2: o.x + o.it.inX, y2: o.y + o.it.inY, label: o.it.edgeLabel || null, segRef: o.it.segRef || null });
-        edges.push({ x1: o.x + o.it.outX, y1: o.y + o.it.outY, x2: mergeX, y2: mergeY });
+        const dis = !!(o.it.segRef && o.it.segRef.segment.disabled);
+        edges.push({ x1: forkX, y1: forkY, x2: o.x + o.it.inX, y2: o.y + o.it.inY, label: o.it.edgeLabel || null, segRef: o.it.segRef || null, disabled: dis });
+        edges.push({ x1: o.x + o.it.outX, y1: o.y + o.it.outY, x2: mergeX, y2: mergeY, disabled: dis });
       }
     },
   };
@@ -1681,11 +1799,17 @@ function render() {
   if (text === "") {
     backdropPre.innerHTML = '<span style="color:#5f6b7a">' + escapeHtml(PLACEHOLDER) + "</span>";
   } else {
+    // Weight-0 options (with one adjacent delimiter) are struck through.
+    const disabledIdx = new Uint8Array(text.length);
+    for (const [rs, re] of zeroWeightRanges(text, maps, settings.breakSymbols, settings.paragraphSymbols)) {
+      for (let k = rs; k < re && k < text.length; k++) disabledIdx[k] = 1;
+    }
     const bracketSpan = (b) => {
       const isActive = b.index === activeIndex || b.index === activeMatch;
       const color = b.error ? "#f87171" : DEPTH_COLORS[b.depth % DEPTH_COLORS.length];
       let style = "color:" + color + ";font-weight:700;border-radius:3px;";
       style += "background-color:" + (b.error ? "rgba(248,113,113,0.22)" : isActive ? "rgba(45,212,191,0.38)" : "transparent") + ";";
+      if (disabledIdx[b.index]) style += "color:#9aa3ad;text-decoration:line-through;";
       if (b.error) style += "text-decoration:underline wavy #f87171;";
       if (isActive && !b.error) style += "box-shadow:0 0 0 1px rgba(45,212,191,0.7);";
       const foldable = b.match != null && !b.error && Math.abs(b.match - b.index) >= 2;
@@ -1693,18 +1817,23 @@ function render() {
     };
     let html = "";
     let plain = "";
-    let plainComment = null;
+    let plainKey = null; // bit0: comment line, bit1: weight-0 (struck through)
     const commentIdx = new Uint8Array(text.length);
     for (const r of commentLineRanges(text)) {
       for (let k = r.start; k < r.end; k++) commentIdx[k] = 1;
     }
     const flush = () => {
       if (plain !== "") {
-        html += plainComment
-          ? '<span style="color:#9aa3ad;font-style:italic">' + escapeHtml(plain) + "</span>"
-          : escapeHtml(plain);
+        if (plainKey) {
+          let style = "color:#9aa3ad;";
+          if (plainKey & 1) style += "font-style:italic;";
+          if (plainKey & 2) style += "text-decoration:line-through;";
+          html += '<span style="' + style + '">' + escapeHtml(plain) + "</span>";
+        } else {
+          html += escapeHtml(plain);
+        }
         plain = "";
-        plainComment = null;
+        plainKey = null;
       }
     };
     for (let i = 0; i < text.length; i++) {
@@ -1719,9 +1848,9 @@ function render() {
       }
       const b = analysis.byIndex.get(i);
       if (b) { flush(); html += bracketSpan(b); continue; }
-      const ci = commentIdx[i] === 1;
-      if (plainComment === null) plainComment = ci;
-      else if (ci !== plainComment) { flush(); plainComment = ci; }
+      const key = (commentIdx[i] === 1 ? 1 : 0) | (disabledIdx[i] === 1 ? 2 : 0);
+      if (plainKey === null) plainKey = key;
+      else if (key !== plainKey) { flush(); plainKey = key; }
       plain += text.charAt(i);
     }
     flush();
@@ -2042,7 +2171,8 @@ async function handleCopy() {
   } catch {
     editor.focus();
     editor.select();
-    document.execCommand("copy");
+    suppressCopyFilter = true;
+    try { document.execCommand("copy"); } finally { suppressCopyFilter = false; }
     flashNotice("全文をコピーしました");
   }
 }
@@ -2067,16 +2197,47 @@ function renderFlowchart() {
   svg.setAttribute("height", String(chart.height + pad * 2));
   svg.setAttribute("viewBox", "0 0 " + (chart.width + pad * 2) + " " + (chart.height + pad * 2));
   let s = '<defs><marker id="flowArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--dim)"></path></marker></defs>';
+  const spline = settings.connection === "spline";
+  // Spline connection: a cubic S-curve whose control offset is clamped so
+  // short fork/merge arms do not bulge into the nodes. The crank return
+  // keeps its route but with rounded corners, staying inside its channels.
+  const splinePath = (e) => {
+    const x1 = e.x1 + pad, y1 = e.y1 + pad, x2 = e.x2 + pad, y2 = e.y2 + pad;
+    const dx = Math.min(64, Math.max(12, Math.abs(x2 - x1) / 2));
+    return "M " + x1 + " " + y1 + " C " + (x1 + dx) + " " + y1 + ", " + (x2 - dx) + " " + y2 + ", " + x2 + " " + y2;
+  };
+  const roundedCrankPath = (points) => {
+    const pts = points.map((p) => [p[0] + pad, p[1] + pad]);
+    let d = "M " + pts[0][0] + " " + pts[0][1];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const [px, py] = pts[i - 1];
+      const [cx, cy] = pts[i];
+      const [nx, ny] = pts[i + 1];
+      const r = Math.min(16, Math.hypot(cx - px, cy - py) / 2, Math.hypot(nx - cx, ny - cy) / 2);
+      const ax = cx - Math.sign(cx - px) * r;
+      const ay = cy - Math.sign(cy - py) * r;
+      const bx = cx + Math.sign(nx - cx) * r;
+      const by = cy + Math.sign(ny - cy) * r;
+      d += " L " + ax + " " + ay + " Q " + cx + " " + cy + " " + bx + " " + by;
+    }
+    const last = pts[pts.length - 1];
+    d += " L " + last[0] + " " + last[1];
+    return d;
+  };
   chart.edges.forEach((e, edgeIdx) => {
-    const cls = "flow-edge" + (e.segRef ? " flow-edge-weighted" : "");
+    const cls = "flow-edge" + (e.segRef ? " flow-edge-weighted" : "") + (e.disabled ? " flow-edge-disabled" : "");
     const marker = e.arrow === false ? "" : ' marker-end="url(#flowArrow)"';
-    if (e.points) {
+    if (e.points && spline) {
+      s += '<path class="' + cls + '" data-edge-idx="' + edgeIdx + '" d="' + roundedCrankPath(e.points) + '"' + marker + "></path>";
+    } else if (e.points) {
       s += '<polyline class="' + cls + '" data-edge-idx="' + edgeIdx + '" points="' + e.points.map((p) => (p[0] + pad) + "," + (p[1] + pad)).join(" ") + '"' + marker + "></polyline>";
+    } else if (spline) {
+      s += '<path class="' + cls + '" data-edge-idx="' + edgeIdx + '" d="' + splinePath(e) + '"' + marker + "></path>";
     } else {
       s += '<line class="' + cls + '" data-edge-idx="' + edgeIdx + '" x1="' + (e.x1 + pad) + '" y1="' + (e.y1 + pad) + '" x2="' + (e.x2 + pad) + '" y2="' + (e.y2 + pad) + '"' + marker + "></line>";
     }
     if (e.label) {
-      s += '<text class="flow-edge-label" data-edge-idx="' + edgeIdx + '" x="' + ((e.x1 + e.x2) / 2 + pad) + '" y="' + ((e.y1 + e.y2) / 2 + pad - 6) + '" text-anchor="middle">' + escapeHtml(e.label) + "</text>";
+      s += '<text class="flow-edge-label' + (e.disabled ? " flow-edge-label-disabled" : "") + '" data-edge-idx="' + edgeIdx + '" x="' + ((e.x1 + e.x2) / 2 + pad) + '" y="' + ((e.y1 + e.y2) / 2 + pad - 6) + '" text-anchor="middle">' + escapeHtml(e.label) + "</text>";
     }
   });
   chart.boxes.forEach((b, boxIdx) => {
@@ -2091,7 +2252,7 @@ function renderFlowchart() {
       const maxTitleChars = Math.max(2, Math.floor((b.w - 12) / 10));
       if (boxTitle.length > maxTitleChars) boxTitle = boxTitle.slice(0, maxTitleChars - 1) + "…";
     }
-    s += '<g class="flow-node' + (editable ? " flow-node-editable" : "") + (foldedBox ? " flow-node-folded" : "") + '" data-box-idx="' + boxIdx + '"' +
+    s += '<g class="flow-node' + (editable ? " flow-node-editable" : "") + (foldedBox ? " flow-node-folded" : "") + (b.disabled ? " flow-node-disabled" : "") + '" data-box-idx="' + boxIdx + '"' +
       (editable ? ' data-seg-start="' + b.segStart + '" data-seg-end="' + b.segEnd + '" data-seg-label="' + escapeHtml(b.label).replace(/"/g, "&quot;") + '"' : "") +
       '><rect class="flow-box" x="' + (b.x + pad) + '" y="' + (b.y + pad) + '" width="' + b.w + '" height="' + b.h + '" rx="9"></rect>' +
       "<title>" + escapeHtml(foldedBox ? b.label + "（長押しで展開）" : editable ? b.label + "（長押しでメニュー）" : b.label) + "</title>" +
@@ -2592,9 +2753,9 @@ function openEdgeFlowMenu(edge, clientX, clientY) {
   const first = seg.length > 0 ? seg[0] : null;
   const usable = first && first.kind === "text" && !first.synthetic;
   showFlowMenu(clientX, clientY, "重み付け: " + (usable ? first.label : "（空）"), (addItem, addForm) => {
-    addForm("重み（整数）", String(Math.round(seg.weight || 1)), (value) => {
+    addForm("重み（整数・0で無効）", String(Math.round(seg.hasWeight ? seg.weight : 1)), (value) => {
       const v = value.trim();
-      if (!/^\d+$/.test(v) || parseInt(v, 10) < 1) return "1以上の整数を入力してください";
+      if (!/^\d+$/.test(v)) return "0以上の整数を入力してください";
       const next = setFlowWeightText(text, edge.segRef, String(parseInt(v, 10)));
       if (next == null) return "この選択肢には重みを付けられません";
       applyFlowAction(next, "重みを変更しました");
@@ -2715,8 +2876,15 @@ function wireFlowchart() {
 }
 
 // ===== Settings UI =====
+function applyTheme() {
+  const theme = settings.theme === "light" || settings.theme === "dark"
+    ? settings.theme
+    : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  document.documentElement.dataset.theme = theme;
+}
 function updateSettings(next) {
   settings = next;
+  applyTheme();
   scheduleSave();
   render();
   renderSettings();
@@ -2831,6 +2999,34 @@ function renderSettings() {
   }
   const paraInput = $("paragraphSymbolsInput");
   if (document.activeElement !== paraInput) paraInput.value = settings.paragraphSymbols;
+
+  // UI tab: theme and flowchart connection style
+  const radioRow = (rowId, options, current, apply) => {
+    const el = $(rowId);
+    el.innerHTML = "";
+    for (const opt of options) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn-radio" + (current === opt.value ? " active" : "");
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-checked", current === opt.value ? "true" : "false");
+      btn.textContent = opt.label;
+      const v = opt.value;
+      btn.addEventListener("click", () => apply(v));
+      el.appendChild(btn);
+    }
+  };
+  const effectiveTheme = settings.theme === "light" || settings.theme === "dark"
+    ? settings.theme
+    : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  radioRow("themeRow",
+    [{ value: "light", label: "ライト" }, { value: "dark", label: "ダーク" }],
+    effectiveTheme,
+    (v) => updateSettings({ ...settings, theme: v }));
+  radioRow("connectionRow",
+    [{ value: "straight", label: "直線" }, { value: "spline", label: "スプライン曲線" }],
+    settings.connection,
+    (v) => updateSettings({ ...settings, connection: v }));
 }
 
 // ===== Insert buttons (toolbar / node edit) =====
@@ -2942,6 +3138,22 @@ function refreshInsertButtonLabels() {
 }
 
 // ===== Wire up =====
+// Range-selection copies exclude weight-0 options (with their adjacent
+// delimiter). The toolbar's whole-text copy is unaffected.
+let suppressCopyFilter = false;
+editor.addEventListener("copy", (e) => {
+  if (suppressCopyFilter) return;
+  const start = editor.selectionStart ?? 0;
+  const end = editor.selectionEnd ?? start;
+  if (end <= start) return;
+  const ranges = zeroWeightRanges(text, currentMaps(), settings.breakSymbols, settings.paragraphSymbols);
+  if (ranges.length === 0) return;
+  const filtered = excludeRangesFromText(text, start, end, ranges);
+  if (filtered === text.slice(start, end)) return;
+  e.preventDefault();
+  if (e.clipboardData) e.clipboardData.setData("text/plain", filtered);
+  flashNotice("重み0の範囲を除いてコピーしました");
+});
 editor.addEventListener("input", () => {
   foldedPairs = new Set();
   redoStack = [];
@@ -3005,7 +3217,9 @@ $("btnInsDelim").addEventListener("click", () => {
 $("btnFlow").addEventListener("click", openFlowchart);
 $("btnRandom").addEventListener("click", () => {
   if (text === "") { flashNotice("テキストが空です"); return; }
-  const result = generateRandomText(text, currentMaps(), settings.breakSymbols, settings.paragraphSymbols, Math.random);
+  // Generate from the flattened (短縮化) body, so formatting indentation
+  // and line breaks do not leak into the result.
+  const result = generateRandomText(flattenText(text), currentMaps(), settings.breakSymbols, settings.paragraphSymbols, Math.random);
   $("randomResultText").textContent = result;
   $("randomStrip").classList.add("show");
 });
@@ -3036,6 +3250,16 @@ $("btnSettings").addEventListener("click", () => {
   renderSettings();
   $("settingsOverlay").style.display = "flex";
 });
+const showSettingsTab = (ui) => {
+  $("settingsTabStandard").classList.toggle("hidden", ui);
+  $("settingsTabUi").classList.toggle("hidden", !ui);
+  $("btnTabStandard").classList.toggle("active", !ui);
+  $("btnTabUi").classList.toggle("active", ui);
+  $("btnTabStandard").setAttribute("aria-selected", ui ? "false" : "true");
+  $("btnTabUi").setAttribute("aria-selected", ui ? "true" : "false");
+};
+$("btnTabStandard").addEventListener("click", () => showSettingsTab(false));
+$("btnTabUi").addEventListener("click", () => showSettingsTab(true));
 $("btnCloseSettings").addEventListener("click", () => {
   $("settingsOverlay").style.display = "none";
 });
@@ -3086,6 +3310,7 @@ $("btnResetSettings").addEventListener("click", () => {
 
 wireFlowchart();
 loadState();
+applyTheme();
 render();
 renderSaved();
 </script>
