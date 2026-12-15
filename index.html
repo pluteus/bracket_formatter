@@ -448,13 +448,13 @@ button:disabled { opacity: 0.4; cursor: default; }
     </div>
     <div class="help-body">
       <h3>括弧の対応と折りたたみ</h3>
-      <p>対応する括弧：<span id="helpEnabledBrackets"></span>。括弧にカーソルを置くと対応先が強調され、色は入れ子の深さごとに変わります。括弧をクリックすると括弧内を折りたたみ／展開できます（表示だけの切り替えで、テキスト自体は変わりません）。折りたたみ状態はフローチャートと共有されます。</p>
+      <p>対応する括弧：<span id="helpEnabledBrackets"></span>。括弧にカーソルを置くと対応先が強調され、色は入れ子の深さごとに変わります。テキストエディタで対応の取れている括弧を削除すると、対応する括弧も自動で削除されます。括弧をクリックすると括弧内を折りたたみ／展開できます（表示だけの切り替えで、テキスト自体は変わりません）。折りたたみ状態はフローチャートと共有されます。</p>
       <h3>整形と短縮化</h3>
       <p><strong>整形</strong>は括弧の入れ子に合わせて改行とインデントを付けます。<strong>短縮化</strong>は改行とインデントを取り除いて戻します（コメント行の前後の改行だけ残ります）。「改行する記号」の直後では1回、「区切り文字」の直後では2回改行します。</p>
       <h3>ツールバーの挿入ボタン</h3>
       <p><strong>括弧／区切り記号ボタン</strong>は、テキストエディタ側のキャレット位置または選択範囲の文脈から推定した文字を挿入します。範囲選択中は、括弧は選択範囲を囲み、区切り記号は範囲の前後に入ります。フローチャートの文字列編集でも同じボタンが使え、推定はエディタ側のキャレット／選択範囲を元に行います。そのほかのアイコンから、ファイルを開く／保存、コピー、貼り付け、アンドゥ／リドゥができます。</p>
       <h3>フローチャート</h3>
-      <p>括弧と区切り記号で分割したノード同士が左から右へ直接矢印でつながります（括弧と区切り記号自体は表示しません）。括弧の中で区切られた選択肢へは前のノードからそれぞれ矢印が分岐し、各選択肢から次のノードへそれぞれ矢印が合流します。「区切り文字」で区切られた次のノードは次の行へ折り返し、改行の接続は直角のクランク状になります。</p>
+      <p>括弧と区切り記号で分割したノードが左から右へ矢印でつながります（括弧と区切り記号自体は表示しません）。括弧の中で区切られた選択肢は、分岐点から各選択肢へ矢印が分かれ、各選択肢から合流点へ矢印が集まります。前後のノードと分岐点・合流点の間は、矢印のない線でつながります。「区切り文字」で区切られた次のノードは次の行へ折り返し、改行の接続は直角のクランク状になります。</p>
       <p>背景のドラッグ／スワイプで移動、ピンチまたはホイールで拡大・縮小できます。ノードをドラッグすると、そのノードだけ一時的に移動でき（矢印も追従します）、「配置リセット」やフローチャートの開き直しで元に戻ります。ノード・矢印・注釈を長押しするとメニューが開きます。文字列の編集は、ノードを長押ししたメニューの「文字列を編集」から行います（タップでの直接編集はしません）。編集中に文字列を選択すると「選択肢を追加（括弧で分割）」も使えます。折りたたんだ括弧は「{…}」の形で表示され、長押しで展開できます。確定すると、エディタのテキストにも反映され、ズームとスクロール位置はそのまま保たれます。</p>
       <h3>ランダム生成（Wildcard文法）</h3>
       <p>重み指定（例：5::）がある括弧では、各分岐の矢印に選択確率を表示し、抽選もその重みで行います。複数選択指定（例：{2$$apple|banana}）がある場合は、第一選択肢のノードに注釈を表示し、指定した個数を選択して接続します。重みを0にした選択肢は無効になり、ノードは灰色、エディタでは区切り文字1文字を含めて取消し線で表示され、範囲選択コピーと抽選から除外されます。生成は短縮化した本文をもとに行い、結果では改行する記号は改行、区切り文字は空行として反映されます。</p>
@@ -867,6 +867,46 @@ const isBracketChar = (ch) => has(maps.openToClose, ch) || has(maps.closeToOpen,
 if (cursor > 0 && isBracketChar(text.charAt(cursor - 1))) return cursor - 1;
 if (cursor < text.length && isBracketChar(text.charAt(cursor))) return cursor;
 return null;
+}
+// Deleting a matched bracket in the text editor also deletes its mate.
+// Given the ranges the user is about to delete, return the resulting text
+// and caret when at least one deleted bracket's mate lies outside those
+// ranges; otherwise return null and let the native deletion proceed.
+// Brackets in comment lines and disabled pairs have no mate here because
+// analyzeBrackets masks comments and only sees enabled pairs.
+function pairedBracketDeletion(text, maps, ranges) {
+const clean = (ranges || [])
+.map((r) => [Math.max(0, Math.min(text.length, r[0])), Math.max(0, Math.min(text.length, r[1]))])
+.filter((r) => r[1] > r[0])
+.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+if (clean.length === 0) return null;
+const merged = [];
+for (const r of clean) {
+const last = merged[merged.length - 1];
+if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+else merged.push([r[0], r[1]]);
+}
+const inDeleted = (idx) => merged.some((r) => idx >= r[0] && idx < r[1]);
+const analysis = analyzeBrackets(text, maps);
+const extra = new Set();
+for (const b of analysis.brackets) {
+if (b.match == null || b.error) continue;
+if (inDeleted(b.index) && !inDeleted(b.match)) extra.add(b.match);
+}
+if (extra.size === 0) return null;
+const remove = merged.concat([...extra].map((idx) => [idx, idx + 1]))
+.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+let next = "";
+let pos = 0;
+for (const r of remove) {
+if (r[0] > pos) next += text.slice(pos, r[0]);
+pos = Math.max(pos, r[1]);
+}
+next += text.slice(pos);
+const firstStart = merged[0][0];
+let caret = firstStart;
+for (const idx of extra) if (idx < firstStart) caret--;
+return { next, caret: Math.max(0, Math.min(next.length, caret)), extra: [...extra].sort((a, b) => a - b) };
 }
 // ===== Folding (display-only) =====
 // Folding never changes the text itself: a folded pair is only rendered as
@@ -1518,83 +1558,54 @@ function makeFlowBox(label, kind, w, seg) {
   const empty = kind === "empty";
   return {
     w: bw, h: bh, inX: 0, inY: midY, outX: bw, outY: midY, empty,
-    // Connection ports: arrows run directly node-to-node, so every layout
-    // exposes the exact entry/exit points of its first/last nodes. A port
-    // carries the node it belongs to (for temporary node dragging) plus
-    // optional weight label / segRef / disabled flags from its option.
-    inPorts: empty ? [] : [{ x: 0, y: midY, node: seg || null }],
-    outPorts: empty ? [] : [{ x: bw, y: midY, node: seg || null }],
+    // inNode/outNode identify the actual node at each connection point so
+    // temporary node dragging can move the attached line endpoints. A
+    // virtual point is a branch fork/merge point instead of a node.
+    inNode: empty ? null : seg || null,
+    outNode: empty ? null : seg || null,
+    inVirtual: false, outVirtual: false,
     place(x, y, boxes) {
       boxes.push({ x, y, w: bw, h: bh, label, kind, annotation, title, disabled: !!(seg && seg.disabled), segStart: seg ? seg.start : null, segEnd: seg ? seg.end : null, node: seg || null });
     },
   };
 }
-const FLOW_STUB_W = 26;
-function shiftFlowPorts(ports, dx, dy) {
-  return ports.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
-}
-function flowSeqLayout(rawItems, opts) {
+function flowSeqLayout(rawItems) {
   const items = rawItems.filter((it) => !it.empty);
   if (items.length === 0) return makeFlowBox("", "empty", 0);
+  const w = items.reduce((a, it) => a + it.w, 0) + FLOW_SEQ_GAP * (items.length - 1);
+  const h = Math.max(...items.map((it) => it.h));
   const first = items[0];
   const last = items[items.length - 1];
-  // A branch group at the very start/end of the whole chart has no node to
-  // connect from/to; a short stub arrow from the margin keeps its weight
-  // labels and long-press weight editing reachable.
-  const stubStart = !!(opts && opts.stubStart && first.stubIn);
-  const stubEnd = !!(opts && opts.stubEnd && last.stubOut);
-  const startW = stubStart ? FLOW_STUB_W : 0;
-  const endW = stubEnd ? FLOW_STUB_W : 0;
-  const offsets = [];
-  { let cx = startW; for (const it of items) { offsets.push(cx); cx += it.w + FLOW_SEQ_GAP; } }
-  const w = offsets[offsets.length - 1] + last.w + endW;
-  const h = Math.max(...items.map((it) => it.h));
-  const firstOff = offsets[0];
-  const lastOff = offsets[offsets.length - 1];
+  let firstOff = 0;
+  let lastOff = 0;
+  { let cx = 0; items.forEach((it, idx) => { if (idx === 0) firstOff = cx; if (idx === items.length - 1) lastOff = cx; cx += it.w + FLOW_SEQ_GAP; }); }
   return {
     w, h,
     inX: firstOff + first.inX, inY: (h - first.h) / 2 + first.inY,
     outX: lastOff + last.outX, outY: (h - last.h) / 2 + last.outY,
-    stubIn: !!first.stubIn, stubOut: !!last.stubOut,
-    inPorts: shiftFlowPorts(first.inPorts, firstOff, (h - first.h) / 2),
-    outPorts: shiftFlowPorts(last.outPorts, lastOff, (h - last.h) / 2),
+    inNode: first.inNode || null, outNode: last.outNode || null,
+    inVirtual: !!first.inVirtual, outVirtual: !!last.outVirtual,
     place(x, y, boxes, edges) {
+      let cx = x;
       let prev = null;
-      items.forEach((it, idx) => {
-        const cx = x + offsets[idx];
+      for (const it of items) {
         const iy = y + (h - it.h) / 2;
         it.place(cx, iy, boxes, edges);
+        // A connection touching a virtual fork/merge point is a plain trunk
+        // line (no arrowhead): the only arrowheads at a branch are the fork
+        // arms into each branch node, and at a merge the arms out of each
+        // branch node — so a 2-way branch/merge shows exactly 2 arrows.
         if (prev) {
-          // Direct node-to-node arrows: every exit port of the previous
-          // item connects to every entry port of this one, so a branch
-          // fans out from the previous node itself (no trunk line).
-          const outs = shiftFlowPorts(prev.it.outPorts, prev.x, prev.y);
-          const ins = shiftFlowPorts(it.inPorts, cx, iy);
-          outs.forEach((op, oi) => {
-            for (const ip of ins) {
-              edges.push({
-                x1: op.x, y1: op.y, x2: ip.x, y2: ip.y,
-                label: oi === 0 ? ip.label || null : null,
-                segRef: ip.segRef || null,
-                disabled: !!(op.disabled || ip.disabled),
-                fromNode: op.node || null, toNode: ip.node || null,
-              });
-            }
+          edges.push({
+            x1: prev.x + prev.it.outX, y1: prev.y + prev.it.outY,
+            x2: cx + it.inX, y2: iy + it.inY,
+            arrow: !(prev.it.outVirtual || it.inVirtual),
+            fromNode: prev.it.outVirtual ? null : prev.it.outNode || null,
+            toNode: it.inVirtual ? null : it.inNode || null,
           });
         }
         prev = { it, x: cx, y: iy };
-      });
-      if (stubStart) {
-        const midY = y + (h - first.h) / 2 + first.h / 2;
-        for (const ip of shiftFlowPorts(first.inPorts, x + firstOff, y + (h - first.h) / 2)) {
-          edges.push({ x1: x + 2, y1: midY, x2: ip.x, y2: ip.y, label: ip.label || null, segRef: ip.segRef || null, disabled: !!ip.disabled, fromNode: null, toNode: ip.node || null });
-        }
-      }
-      if (stubEnd) {
-        const midY = y + (h - last.h) / 2 + last.h / 2;
-        for (const op of shiftFlowPorts(last.outPorts, x + lastOff, y + (h - last.h) / 2)) {
-          edges.push({ x1: op.x, y1: op.y, x2: x + w - 2, y2: midY, disabled: !!op.disabled, fromNode: op.node || null, toNode: null });
-        }
+        cx += it.w + FLOW_SEQ_GAP;
       }
     },
   };
@@ -1604,23 +1615,9 @@ function flowBranchLayout(items) {
   const h = items.reduce((a, it) => a + it.h, 0) + FLOW_BRANCH_GAP * (items.length - 1);
   const offsets = [];
   { let cy = 0; for (const it of items) { offsets.push(cy); cy += it.h + FLOW_BRANCH_GAP; } }
-  // Entry ports are each option's first node(s), tagged with that option's
-  // weight label / segRef / disabled flag; exit ports are each option's
-  // last node(s). The surrounding sequence draws the arrows directly.
-  const inPorts = [];
-  const outPorts = [];
-  items.forEach((it, idx) => {
-    const dis = !!(it.segRef && it.segRef.segment.disabled);
-    shiftFlowPorts(it.inPorts, 0, offsets[idx]).forEach((p, pi) => {
-      inPorts.push({ ...p, label: pi === 0 ? it.edgeLabel || null : null, segRef: it.segRef || null, disabled: dis || !!p.disabled });
-    });
-    shiftFlowPorts(it.outPorts, 0, offsets[idx]).forEach((p) => {
-      outPorts.push({ ...p, label: null, segRef: null, disabled: dis || !!p.disabled });
-    });
-  });
   return {
     w, h, inX: 0, inY: h / 2, outX: w, outY: h / 2, items,
-    stubIn: true, stubOut: true, inPorts, outPorts,
+    inNode: null, outNode: null, inVirtual: true, outVirtual: true,
     offsets(x, y) {
       return items.map((it, idx) => ({ it, x, y: y + offsets[idx] }));
     },
@@ -1629,6 +1626,7 @@ function flowBranchLayout(items) {
     },
   };
 }
+const FLOW_FORK_W = 18;
 function flowNodeLayout(node, foldedOpens) {
   if (node.kind === "text") return makeFlowBox(node.label, "text", flowTextWidth(node.label), node);
   // A group folded in the editor (or folded from this chart) collapses to a
@@ -1646,17 +1644,46 @@ function flowNodeLayout(node, foldedOpens) {
     // No delimiter inside: the contents are just a plain sequence.
     return flowSeqLayout(segs[0].map((n) => flowNodeLayout(n, foldedOpens)));
   }
-  // Branched: the options run in parallel lanes with no bracket node at
-  // either end, and the surrounding sequence connects the neighbouring
-  // nodes directly to each option's first/last node. Only when the group
-  // uses Wildcard weight prefixes does each incoming arrow carry its
-  // option's percent label.
-  return flowBranchLayout(segs.map((s) => {
+  // Branched: branch arrows leave a virtual fork point, run through each
+  // parallel segment, and merge at a virtual merge point — no bracket node
+  // is rendered at either end. The surrounding sequence connects to those
+  // points with arrowless trunk lines. Only when the group uses Wildcard
+  // weight prefixes does each fork arrow carry its option's percent label.
+  const inner = flowBranchLayout(segs.map((s) => {
     const item = flowSeqLayout(s.map((n) => flowNodeLayout(n, foldedOpens)));
     if (node.hasWeights && typeof s.percent === "number") item.edgeLabel = formatFlowPercent(s.percent);
     item.segRef = { group: node, segment: s };
     return item;
   }));
+  const w = FLOW_FORK_W + inner.w + FLOW_FORK_W;
+  const h = Math.max(inner.h, FLOW_NODE_H);
+  const midY = h / 2;
+  return {
+    w, h, inX: 0, inY: midY, outX: w, outY: midY,
+    inNode: null, outNode: null, inVirtual: true, outVirtual: true,
+    place(x, y, boxes, edges) {
+      const ix = x + FLOW_FORK_W;
+      const iy = y + (h - inner.h) / 2;
+      inner.place(ix, iy, boxes, edges);
+      const forkX = x;
+      const forkY = y + midY;
+      const mergeX = x + w;
+      const mergeY = y + midY;
+      for (const o of inner.offsets(ix, iy)) {
+        const dis = !!(o.it.segRef && o.it.segRef.segment.disabled);
+        edges.push({
+          x1: forkX, y1: forkY, x2: o.x + o.it.inX, y2: o.y + o.it.inY,
+          label: o.it.edgeLabel || null, segRef: o.it.segRef || null, disabled: dis,
+          fromNode: null, toNode: o.it.inVirtual ? null : o.it.inNode || null,
+        });
+        edges.push({
+          x1: o.x + o.it.outX, y1: o.y + o.it.outY, x2: mergeX, y2: mergeY,
+          disabled: dis,
+          fromNode: o.it.outVirtual ? null : o.it.outNode || null, toNode: null,
+        });
+      }
+    },
+  };
 }
 const FLOW_ROW_GAP = 30;
 // The return (wrap) connection is drawn as a right-angle crank: out of the
@@ -1678,8 +1705,8 @@ function flowRowsLayout(rows) {
     w, h,
     inX: FLOW_RETURN_LEFT + first.inX, inY: first.inY,
     outX: FLOW_RETURN_LEFT + lastRow.outX, outY: lastOff + lastRow.outY,
-    inPorts: shiftFlowPorts(first.inPorts, FLOW_RETURN_LEFT, 0),
-    outPorts: shiftFlowPorts(lastRow.outPorts, FLOW_RETURN_LEFT, lastOff),
+    inNode: first.inNode || null, outNode: lastRow.outNode || null,
+    inVirtual: !!first.inVirtual, outVirtual: !!lastRow.outVirtual,
     place(x, y, boxes, edges) {
       const rowX = x + FLOW_RETURN_LEFT;
       const rightX = x + FLOW_RETURN_LEFT + maxRowW + FLOW_RETURN_RIGHT / 2;
@@ -1689,29 +1716,17 @@ function flowRowsLayout(rows) {
       for (const row of rows) {
         row.place(rowX, cy, boxes, edges);
         if (prev) {
-          // One crank per node pair, so a row ending/starting in a branch
-          // connects each of its nodes directly across the wrap. Channels
-          // are offset slightly so parallel cranks do not exactly overlap.
-          const outs = shiftFlowPorts(prev.row.outPorts, prev.x, prev.y);
-          const ins = shiftFlowPorts(row.inPorts, rowX, cy);
-          const gapMidY = (prev.y + prev.row.h + cy) / 2;
-          let k = 0;
-          const total = outs.length * ins.length;
-          outs.forEach((op, oi) => {
-            for (const ip of ins) {
-              const midY = gapMidY + (k - (total - 1) / 2) * 8;
-              const rx = rightX + (k % 3) * 4;
-              const lx = leftX - (k % 3) * 4;
-              edges.push({
-                x1: op.x, y1: op.y, x2: ip.x, y2: ip.y,
-                points: [[op.x, op.y], [rx, op.y], [rx, midY], [lx, midY], [lx, ip.y], [ip.x, ip.y]],
-                label: oi === 0 ? ip.label || null : null,
-                segRef: ip.segRef || null,
-                disabled: !!(op.disabled || ip.disabled),
-                fromNode: op.node || null, toNode: ip.node || null,
-              });
-              k++;
-            }
+          const sx = prev.x + prev.row.outX;
+          const sy = prev.y + prev.row.outY;
+          const tx = rowX + row.inX;
+          const ty = cy + row.inY;
+          const midY = (prev.y + prev.row.h + cy) / 2;
+          edges.push({
+            x1: sx, y1: sy, x2: tx, y2: ty,
+            points: [[sx, sy], [rightX, sy], [rightX, midY], [leftX, midY], [leftX, ty], [tx, ty]],
+            arrow: !(prev.row.outVirtual || row.inVirtual),
+            fromNode: prev.row.outVirtual ? null : prev.row.outNode || null,
+            toNode: row.inVirtual ? null : row.inNode || null,
           });
         }
         prev = { row, x: rowX, y: cy };
@@ -1741,8 +1756,8 @@ function layoutFlow(segments, foldedOpens) {
   }
   if (rowItems.length > 0) rows.push(rowItems);
   const top = rows.length > 1
-    ? flowRowsLayout(rows.map((items, ri) => flowSeqLayout(items, { stubStart: ri === 0, stubEnd: ri === rows.length - 1 })))
-    : flowSeqLayout(rows[0], { stubStart: true, stubEnd: true });
+    ? flowRowsLayout(rows.map((items) => flowSeqLayout(items)))
+    : flowSeqLayout(rows[0]);
   top.place(0, 0, boxes, edges);
   return { width: top.w, height: top.h, boxes, edges };
 }
@@ -3267,6 +3282,58 @@ function refreshInsertButtonLabels() {
 }
 
 // ===== Wire up =====
+// Deleting a matched bracket also deletes its mate. beforeinput gives the
+// exact ranges for Backspace/Delete, word/line deletion and selection
+// deletion (including software keyboards); cut is handled separately so the
+// clipboard still receives the selected text. Typing over a selection is a
+// replacement, not a deletion, so it is left to the native behaviour.
+function deletionRangesFromBeforeInput(e) {
+  if (typeof e.getTargetRanges === "function") {
+    const ranges = e.getTargetRanges().map((r) => [r.startOffset, r.endOffset]);
+    if (ranges.length > 0) return ranges;
+  }
+  const start = editor.selectionStart ?? 0;
+  const end = editor.selectionEnd ?? start;
+  if (end > start) return [[start, end]];
+  if (e.inputType === "deleteContentBackward" && start > 0) return [[start - 1, start]];
+  if (e.inputType === "deleteContentForward" && start < text.length) return [[start, start + 1]];
+  return [];
+}
+function tryPairedBracketDeletion(e, ranges) {
+  const result = pairedBracketDeletion(text, currentMaps(), ranges);
+  if (!result) return false;
+  e.preventDefault();
+  applyEditorInsert(result.next, result.caret, result.caret, "対応する括弧も削除しました");
+  return true;
+}
+editor.addEventListener("beforeinput", (e) => {
+  if (e.isComposing || !e.inputType || !e.inputType.startsWith("delete")) return;
+  if (e.inputType === "deleteByCut") return; // handled by the cut listener
+  tryPairedBracketDeletion(e, deletionRangesFromBeforeInput(e));
+});
+editor.addEventListener("cut", (e) => {
+  const start = editor.selectionStart ?? 0;
+  const end = editor.selectionEnd ?? start;
+  if (end <= start) return;
+  const result = pairedBracketDeletion(text, currentMaps(), [[start, end]]);
+  if (!result) return;
+  e.preventDefault();
+  if (e.clipboardData) e.clipboardData.setData("text/plain", text.slice(start, end));
+  applyEditorInsert(result.next, result.caret, result.caret, "対応する括弧も削除しました");
+});
+if (!("onbeforeinput" in editor)) {
+  editor.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key !== "Backspace" && e.key !== "Delete") return;
+    const start = editor.selectionStart ?? 0;
+    const end = editor.selectionEnd ?? start;
+    let ranges = [];
+    if (end > start) ranges = [[start, end]];
+    else if (e.key === "Backspace" && start > 0) ranges = [[start - 1, start]];
+    else if (e.key === "Delete" && start < text.length) ranges = [[start, start + 1]];
+    if (ranges.length > 0) tryPairedBracketDeletion(e, ranges);
+  });
+}
 // Range-selection copies exclude weight-0 options (with their adjacent
 // delimiter). The toolbar's whole-text copy is unaffected.
 let suppressCopyFilter = false;
